@@ -1,0 +1,652 @@
+"""QuantShelby GOLD — Institutional XAUUSD AI Trading Terminal Server.
+
+Standalone FastAPI + WebSocket server serving all 10 integrated modules,
+strictly separating Paper Trading from explicitly configured Broker APIs,
+with user confirmation, position limits, kill switch, and persistent audit logs.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+import uuid
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Dict, List
+
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.ai_agents import build_market_intelligence, build_trade_signals, run_ai_copilot
+from backend.backtest_engine import compare_all_strategies, run_backtest
+from backend.config import (
+    PAPER_STATE_FILE,
+    get_env_secrets,
+    get_provider_status,
+    load_settings,
+    save_settings,
+)
+from backend.fundamentals_engine import get_fundamentals_bundle
+from backend.market_data import get_gold_sessions, market_data_engine, utc_now_iso
+from backend.models import (
+    model_to_dict,
+    AlertCreateRequest,
+    BacktestRequest,
+    CopilotRequest,
+    PaperOrderRequest,
+    RiskCalculationRequest,
+    SettingsUpdateRequest,
+)
+from backend.risk_engine import OZ_PER_LOT, calculate_risk_metrics
+from backend.smc_engine import compute_smc_analysis
+from backend.quant_engine import compute_quant_lab_bundle
+from backend.orderflow_engine import orderflow_engine
+from backend.exness_mt5 import exness_mt5_bridge
+import time as _time
+_SERVER_START_TS = _time.time()
+from backend.technical_engine import compute_technical_analysis
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+
+app = FastAPI(
+    title="QuantShelby GOLD — XAUUSD Institutional AI Trading Terminal",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+# ------------------------------------------------------------------
+# PERSISTENT PAPER EXECUTION LEDGER, ALERTS & AUDIT LOG
+# ------------------------------------------------------------------
+_ledger_lock = threading.Lock()
+
+
+def _load_ledger() -> Dict[str, Any]:
+    if PAPER_STATE_FILE.exists():
+        try:
+            return json.loads(PAPER_STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    settings = load_settings()
+    return {
+        "balance": settings["account_balance"],
+        "positions": [],
+        "closed_trades": [],
+        "alerts": [],
+        "audit_log": [
+            {
+                "timestamp_utc": utc_now_iso(),
+                "event": "SYSTEM_INIT",
+                "mode": "PAPER",
+                "detail": "QuantShelby GOLD initialized in Paper Execution mode. Live broker routing disabled.",
+            }
+        ],
+    }
+
+
+def _save_ledger(state: Dict[str, Any]) -> None:
+    PAPER_STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def _append_audit(state: Dict[str, Any], event: str, mode: str, detail: str) -> None:
+    state.setdefault("audit_log", []).insert(
+        0,
+        {"timestamp_utc": utc_now_iso(), "event": event, "mode": mode, "detail": detail},
+    )
+    state["audit_log"] = state["audit_log"][:100]
+
+
+def _enrich_paper_account(state: Dict[str, Any], quote: Dict[str, Any]) -> Dict[str, Any]:
+    settings = load_settings()
+    bid = quote.get("bid")
+    ask = quote.get("ask")
+    unrealized = 0.0
+    enriched_pos = []
+    for pos in state.get("positions", []):
+        mark = (bid if pos["side"] == "BUY" else ask) or quote.get("mid") or pos["entry_price"]
+        pnl = (mark - pos["entry_price"]) * (1 if pos["side"] == "BUY" else -1) * pos["lots"] * OZ_PER_LOT
+        unrealized += pnl
+        p_copy = dict(pos)
+        p_copy["mark_price"] = round(float(mark), 2)
+        p_copy["unrealized_pnl"] = round(float(pnl), 2)
+        enriched_pos.append(p_copy)
+
+    balance = float(state.get("balance", settings["account_balance"]))
+    equity = round(balance + unrealized, 2)
+    return {
+        "mode": "PAPER",
+        "balance": round(balance, 2),
+        "equity": equity,
+        "unrealized_pnl": round(unrealized, 2),
+        "positions": enriched_pos,
+        "closed_trades": state.get("closed_trades", [])[:40],
+        "alerts": state.get("alerts", []),
+        "audit_log": state.get("audit_log", [])[:50],
+        "kill_switch_active": settings.get("kill_switch_active", False),
+        "max_position_lots": settings.get("max_position_lots", 5.0),
+    }
+
+
+# ------------------------------------------------------------------
+# UI & HEALTH ROUTES
+# ------------------------------------------------------------------
+@app.get("/")
+def serve_ui():
+    idx = STATIC_DIR / "index.html"
+    if idx.exists():
+        return FileResponse(str(idx))
+    return JSONResponse({"error": "Frontend static/index.html missing"}, status_code=500)
+
+
+@app.get("/api/health")
+def api_health():
+    return {
+        "status": "ok",
+        "product": "QuantShelby GOLD",
+        "instrument": "XAUUSD",
+        "timestamp_utc": utc_now_iso(),
+        "providers": get_provider_status(),
+        "sessions": get_gold_sessions(),
+    }
+
+
+# ------------------------------------------------------------------
+# TAB 1 & TAB 2: LIVE QUOTE, SESSIONS & CANDLES
+# ------------------------------------------------------------------
+@app.get("/api/quote")
+def api_quote():
+    q = model_to_dict(market_data_engine.get_live_quote())
+    return {
+        "quote": q,
+        "sessions": get_gold_sessions(),
+        "providers": get_provider_status(),
+    }
+
+
+@app.get("/api/candles")
+def api_candles(
+    timeframe: str = Query("H1"),
+    limit: int = Query(250, ge=30, le=500),
+):
+    series = market_data_engine.get_candles(timeframe, limit=limit)
+    tech = compute_technical_analysis(series.candles) if series.candles else {"available": False}
+    smc = compute_smc_analysis(series.candles) if series.candles else {"available": False}
+    return {
+        "series": model_to_dict(series),
+        "technical": tech,
+        "smc": smc,
+    }
+
+
+# ------------------------------------------------------------------
+# TAB 3, 4, 5, 6, 7: FULL INSTITUTIONAL WORKSPACE SNAPSHOT
+# ------------------------------------------------------------------
+def _build_full_context(timeframe: str = "H1") -> Dict[str, Any]:
+    tf = timeframe.upper()
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        f_q = ex.submit(market_data_engine.get_live_quote)
+        f_tf = ex.submit(market_data_engine.get_candles, tf, 300)
+        f_m15 = ex.submit(market_data_engine.get_candles, "M15", 150)
+        f_h1 = ex.submit(market_data_engine.get_candles, "H1", 200)
+        f_h4 = ex.submit(market_data_engine.get_candles, "H4", 150)
+        f_d1 = ex.submit(market_data_engine.get_candles, "D1", 150)
+
+        quote = model_to_dict(f_q.result())
+        main_series = f_tf.result()
+        c_m15 = f_m15.result()
+        c_h1 = f_h1.result()
+        c_h4 = f_h4.result()
+        c_d1 = f_d1.result()
+
+    tech_main = compute_technical_analysis(main_series.candles) if main_series.candles else {"available": False}
+    smc_main = compute_smc_analysis(main_series.candles) if main_series.candles else {"available": False}
+    quant_lab = compute_quant_lab_bundle(main_series.candles, spot_price=quote.get("mid")) if main_series.candles else {"available": False}
+
+    tech_by_tf = {
+        "M15": compute_technical_analysis(c_m15.candles) if c_m15.candles else {"available": False},
+        "H1": compute_technical_analysis(c_h1.candles) if c_h1.candles else {"available": False},
+        "H4": compute_technical_analysis(c_h4.candles) if c_h4.candles else {"available": False},
+        "D1": compute_technical_analysis(c_d1.candles) if c_d1.candles else {"available": False},
+    }
+    if tf not in tech_by_tf:
+        tech_by_tf[tf] = tech_main
+
+    d1_closes = [c.close for c in c_d1.candles] if c_d1.candles else None
+    fundamentals = get_fundamentals_bundle(d1_closes)
+    intelligence = build_market_intelligence(quote, tech_by_tf, smc_main, fundamentals, active_tf=tf)
+    signals = build_trade_signals(quote, tech_main, smc_main, fundamentals, timeframe=tf)
+
+    with _ledger_lock:
+        ledger = _load_ledger()
+        paper_account = _enrich_paper_account(ledger, quote)
+
+    return {
+        "timeframe": tf,
+        "timestamp_utc": utc_now_iso(),
+        "quote": quote,
+        "sessions": get_gold_sessions(),
+        "providers": get_provider_status(),
+        "settings": load_settings(),
+        "series": model_to_dict(main_series),
+        "technical": tech_main,
+        "smc": smc_main,
+        "quant_lab": quant_lab,
+        "fundamentals": fundamentals,
+        "intelligence": intelligence,
+        "signals": signals,
+        "paper_account": paper_account,
+    }
+
+
+@app.get("/api/workspace")
+def api_workspace(timeframe: str = Query("H1")):
+    return _build_full_context(timeframe)
+
+
+@app.get("/api/intelligence")
+def api_intelligence(timeframe: str = Query("H1")):
+    ctx = _build_full_context(timeframe)
+    return ctx["intelligence"]
+
+
+@app.get("/api/signals")
+def api_signals(timeframe: str = Query("H1")):
+    ctx = _build_full_context(timeframe)
+    return ctx["signals"]
+
+
+@app.get("/api/fundamentals")
+def api_fundamentals():
+    d1 = market_data_engine.get_candles("D1", limit=100)
+    closes = [c.close for c in d1.candles] if d1.candles else None
+    return get_fundamentals_bundle(closes)
+
+
+
+
+@app.get("/api/quant")
+def api_quant(
+    timeframe: str = Query("H1"),
+    strike: float = Query(0.0),
+    tenor_days: float = Query(30.0, ge=1.0, le=365.0),
+    exec_lots: float = Query(10.0, ge=0.1, le=500.0),
+):
+    series = market_data_engine.get_candles(timeframe, limit=300)
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    if not series.candles:
+        return {"available": False, "error": "No verified XAUUSD candles available for Quant Lab."}
+    return compute_quant_lab_bundle(
+        series.candles,
+        spot_price=quote.get("mid"),
+        option_strike=(strike if strike > 0 else None),
+        tenor_days=tenor_days,
+        exec_lots=exec_lots,
+    )
+
+# ------------------------------------------------------------------
+# TAB 8: RISK MANAGEMENT
+# ------------------------------------------------------------------
+@app.post("/api/risk/calculate")
+def api_risk_calculate(req: RiskCalculationRequest):
+    return calculate_risk_metrics(req)
+
+
+# ------------------------------------------------------------------
+# TAB 9: STRATEGY LAB & BACKTESTING
+# ------------------------------------------------------------------
+@app.post("/api/backtest")
+def api_backtest(req: BacktestRequest):
+    series = market_data_engine.get_candles(req.timeframe, limit=450)
+    if not series.candles or len(series.candles) < 60:
+        return JSONResponse(
+            {
+                "available": False,
+                "error": f"Insufficient verified historical {req.timeframe} XAUUSD candles ({len(series.candles)} bars). Connect an upstream feed or try H1/D1.",
+            },
+            status_code=503,
+        )
+    result = run_backtest(series.candles, req)
+    comparison = compare_all_strategies(series.candles, req)
+    return {
+        "source": series.source,
+        "timestamp_utc": utc_now_iso(),
+        "result": result,
+        "comparison": comparison,
+    }
+
+
+# ------------------------------------------------------------------
+# TAB 10: UNIFIED AI COPILOT (9-TAB CONTEXT BRAIN)
+# ------------------------------------------------------------------
+
+# ------------------------------------------------------------------
+# TAB 12: VOLUME ORDERFLOW, FOOTPRINT & BOOKMAP LIQUIDITY HEATMAP
+# ------------------------------------------------------------------
+@app.get("/api/orderflow")
+def api_orderflow(
+    timeframe: str = Query("H1"),
+    bucket: float = Query(1.0, ge=0.25, le=10.0),
+):
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    series = market_data_engine.get_candles(timeframe, limit=180)
+    return orderflow_engine.get_orderflow_bundle(
+        spot_mid=quote.get("mid"),
+        candles=series.candles,
+        bucket_size=bucket,
+    )
+
+
+
+
+# ------------------------------------------------------------------
+# TAB 13: DEV & FEED TELEMETRY DIAGNOSTICS
+# ------------------------------------------------------------------
+@app.get("/api/dev/telemetry")
+def api_dev_telemetry():
+    probe = market_data_engine.probe_all_venues()
+    probe["uptime_sec"] = round(_time.time() - _SERVER_START_TS, 1)
+    probe["providers"] = get_provider_status()
+    probe["settings"] = load_settings()
+    return probe
+
+
+@app.post("/api/dev/clear-cache")
+def api_dev_clear_cache():
+    cleared = market_data_engine.clear_all_caches()
+    return {"status": "cleared", "entries_cleared": cleared, "timestamp_utc": utc_now_iso()}
+
+
+@app.post("/api/dev/reconnect-mt5")
+def api_dev_reconnect_mt5():
+    ok = exness_mt5_bridge.ensure_connected(force=True)
+    return {"connected": ok, "exness_mt5": exness_mt5_bridge.get_status(), "timestamp_utc": utc_now_iso()}
+
+
+# ------------------------------------------------------------------
+# TAB 14: INSTITUTIONAL TRADE JOURNAL & ANALYTICS
+# ------------------------------------------------------------------
+@app.get("/api/journal")
+def api_journal():
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    with _ledger_lock:
+        state = _load_ledger()
+        acc = _enrich_paper_account(state, quote)
+        closed = list(state.get("closed_trades", []))
+
+    pnls = [float(t.get("realized_pnl", 0.0)) for t in closed]
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p < 0]
+    gross_win = sum(wins)
+    gross_loss = abs(sum(losses))
+    pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (99.0 if gross_win > 0 else 0.0)
+    wr = round((len(wins) / len(pnls)) * 100.0, 1) if pnls else 0.0
+    expectancy = round(sum(pnls) / len(pnls), 2) if pnls else 0.0
+    avg_win = round(sum(wins) / len(wins), 2) if wins else 0.0
+    avg_loss = round(sum(losses) / len(losses), 2) if losses else 0.0
+
+    longs = [t for t in closed if t.get("side") == "BUY"]
+    shorts = [t for t in closed if t.get("side") == "SELL"]
+    long_pnl = round(sum(float(t.get("realized_pnl", 0.0)) for t in longs), 2)
+    short_pnl = round(sum(float(t.get("realized_pnl", 0.0)) for t in shorts), 2)
+
+    # Chronological equity curve
+    base_bal = float(load_settings().get("account_balance", 100000.0))
+    running = base_bal
+    eq_curve = [{"idx": 0, "equity": round(running, 2), "label": "Start"}]
+    for idx, t in enumerate(reversed(closed), start=1):
+        running += float(t.get("realized_pnl", 0.0))
+        eq_curve.append({"idx": idx, "equity": round(running, 2), "label": t.get("id", f"T{idx}")})
+
+    return {
+        "timestamp_utc": utc_now_iso(),
+        "account": acc,
+        "stats": {
+            "total_closed": len(closed),
+            "win_rate_pct": wr,
+            "profit_factor": pf,
+            "net_realized_pnl": round(sum(pnls), 2),
+            "expectancy_usd": expectancy,
+            "avg_win_usd": avg_win,
+            "avg_loss_usd": avg_loss,
+            "best_trade_usd": round(max(pnls), 2) if pnls else 0.0,
+            "worst_trade_usd": round(min(pnls), 2) if pnls else 0.0,
+            "long_count": len(longs),
+            "long_pnl": long_pnl,
+            "short_count": len(shorts),
+            "short_pnl": short_pnl,
+        },
+        "equity_curve": eq_curve,
+        "closed_trades": closed[:100],
+    }
+
+
+@app.post("/api/journal/reset")
+def api_journal_reset():
+    base_bal = float(load_settings().get("account_balance", 100000.0))
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    with _ledger_lock:
+        state = {"balance": base_bal, "positions": [], "closed_trades": [], "alerts": [], "audit_log": []}
+        _append_audit(state, "LEDGER_RESET", "PAPER", f"Paper ledger reset to ${base_bal:,.2f}.")
+        _save_ledger(state)
+        acc = _enrich_paper_account(state, quote)
+    return {"status": "reset", "account": acc}
+
+@app.post("/api/copilot")
+def api_copilot(req: CopilotRequest):
+    ctx = _build_full_context(req.timeframe)
+    return run_ai_copilot(req.message, ctx, screenshot_base64=req.screenshot_base64)
+
+
+# ------------------------------------------------------------------
+# PAPER TRADING, KILL SWITCH, ALERTS & PERSISTENT SETTINGS
+# ------------------------------------------------------------------
+@app.get("/api/paper/account")
+def api_paper_account():
+    q = model_to_dict(market_data_engine.get_live_quote())
+    with _ledger_lock:
+        return _enrich_paper_account(_load_ledger(), q)
+
+
+@app.post("/api/paper/order")
+def api_paper_order(req: PaperOrderRequest):
+    settings = load_settings()
+    if settings.get("kill_switch_active"):
+        return JSONResponse({"error": "KILL SWITCH ACTIVE — All order execution is halted."}, status_code=403)
+    if not req.confirmed:
+        return JSONResponse({"error": "Explicit user confirmation is required before order submission."}, status_code=400)
+    if req.mode == "BROKER":
+        secrets = get_env_secrets()
+        if not (settings.get("broker_execution_enabled") and secrets["oanda_api_key"] and secrets["oanda_account_id"]):
+            return JSONResponse(
+                {"error": "Live broker execution is disabled. Configure OANDA_API_KEY + OANDA_ACCOUNT_ID on the server and enable broker mode explicitly."},
+                status_code=403,
+            )
+    if req.lots > float(settings.get("max_position_lots", 5.0)):
+        return JSONResponse(
+            {"error": f"Order size ({req.lots} lots) exceeds configured max position limit ({settings['max_position_lots']} lots)."},
+            status_code=400,
+        )
+
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    fill_px = req.entry_price
+    if req.order_type == "MARKET" or fill_px is None:
+        fill_px = (quote.get("ask") if req.side == "BUY" else quote.get("bid")) or quote.get("mid")
+    if not fill_px or fill_px <= 0:
+        return JSONResponse({"error": "Cannot execute market order while live XAUUSD quote is UNAVAILABLE."}, status_code=503)
+
+    pos = {
+        "id": f"XAU-{uuid.uuid4().hex[:8].upper()}",
+        "symbol": "XAUUSD",
+        "mode": "PAPER",
+        "side": req.side,
+        "order_type": req.order_type,
+        "lots": round(req.lots, 2),
+        "entry_price": round(float(fill_px), 2),
+        "stop_loss": round(req.stop_loss, 2) if req.stop_loss else None,
+        "take_profit": round(req.take_profit, 2) if req.take_profit else None,
+        "opened_utc": utc_now_iso(),
+        "rationale": req.rationale[:240],
+        "quote_source": quote.get("source"),
+    }
+
+    with _ledger_lock:
+        state = _load_ledger()
+        state.setdefault("positions", []).insert(0, pos)
+        _append_audit(
+            state,
+            "ORDER_FILLED",
+            "PAPER",
+            f"{req.side} {pos['lots']} lots XAUUSD @ ${pos['entry_price']:.2f} (SL: {pos['stop_loss']}, TP: {pos['take_profit']})",
+        )
+        _save_ledger(state)
+        return {"status": "FILLED", "position": pos, "account": _enrich_paper_account(state, quote)}
+
+
+@app.post("/api/paper/close/{pos_id}")
+def api_paper_close(pos_id: str):
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    with _ledger_lock:
+        state = _load_ledger()
+        target = next((p for p in state.get("positions", []) if p["id"] == pos_id), None)
+        if not target:
+            return JSONResponse({"error": f"Position {pos_id} not found."}, status_code=404)
+        exit_px = (quote.get("bid") if target["side"] == "BUY" else quote.get("ask")) or quote.get("mid") or target["entry_price"]
+        pnl = (exit_px - target["entry_price"]) * (1 if target["side"] == "BUY" else -1) * target["lots"] * OZ_PER_LOT
+        state["positions"] = [p for p in state["positions"] if p["id"] != pos_id]
+        state["balance"] = round(float(state.get("balance", 100000.0)) + pnl, 2)
+        closed = dict(target)
+        closed["exit_price"] = round(float(exit_px), 2)
+        closed["realized_pnl"] = round(float(pnl), 2)
+        closed["closed_utc"] = utc_now_iso()
+        state.setdefault("closed_trades", []).insert(0, closed)
+        _append_audit(state, "POSITION_CLOSED", "PAPER", f"Closed {pos_id} @ ${closed['exit_price']:.2f} | Realized P&L: ${closed['realized_pnl']:+.2f}")
+        _save_ledger(state)
+        return {"status": "CLOSED", "trade": closed, "account": _enrich_paper_account(state, quote)}
+
+
+@app.post("/api/kill-switch")
+def api_kill_switch(active: bool = Query(...)):
+    settings = save_settings({"kill_switch_active": active})
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    with _ledger_lock:
+        state = _load_ledger()
+        _append_audit(
+            state,
+            "KILL_SWITCH_ENGAGED" if active else "KILL_SWITCH_DISARMED",
+            "SAFETY",
+            "All order execution halted by operator." if active else "Kill switch disarmed by operator.",
+        )
+        _save_ledger(state)
+    return {"kill_switch_active": settings["kill_switch_active"], "account": _enrich_paper_account(state, quote)}
+
+
+@app.post("/api/alerts")
+def api_add_alert(req: AlertCreateRequest):
+    alert = {
+        "id": f"ALT-{uuid.uuid4().hex[:6].upper()}",
+        "price": round(req.price, 2),
+        "condition": req.condition,
+        "note": req.note[:120],
+        "created_utc": utc_now_iso(),
+        "triggered": False,
+    }
+    with _ledger_lock:
+        state = _load_ledger()
+        state.setdefault("alerts", []).insert(0, alert)
+        _append_audit(state, "ALERT_CREATED", "SYSTEM", f"Price alert: XAUUSD {req.condition} ${alert['price']:.2f}")
+        _save_ledger(state)
+        return {"alert": alert, "alerts": state["alerts"]}
+
+
+@app.delete("/api/alerts/{alert_id}")
+def api_delete_alert(alert_id: str):
+    with _ledger_lock:
+        state = _load_ledger()
+        state["alerts"] = [a for a in state.get("alerts", []) if a["id"] != alert_id]
+        _save_ledger(state)
+        return {"alerts": state["alerts"]}
+
+
+@app.get("/api/settings")
+def api_get_settings():
+    return {"settings": load_settings(), "providers": get_provider_status()}
+
+
+@app.post("/api/settings")
+def api_update_settings(req: SettingsUpdateRequest):
+    updated = save_settings(model_to_dict(req, exclude_none=True))
+    return {"settings": updated, "providers": get_provider_status()}
+
+
+# ------------------------------------------------------------------
+# WEBSOCKET LIVE STREAM (/ws/xauusd)
+# ------------------------------------------------------------------
+@app.websocket("/ws/xauusd")
+async def ws_xauusd(websocket: WebSocket):
+    await websocket.accept()
+    try:
+        while True:
+            quote = await asyncio.to_thread(lambda: model_to_dict(market_data_engine.get_live_quote()))
+            sessions = get_gold_sessions()
+            with _ledger_lock:
+                state = _load_ledger()
+                # Check price alerts
+                mid = quote.get("mid")
+                triggered_now = []
+                if mid:
+                    changed = False
+                    for a in state.get("alerts", []):
+                        if not a.get("triggered"):
+                            if (a["condition"] == "ABOVE" and mid >= a["price"]) or (
+                                a["condition"] == "BELOW" and mid <= a["price"]
+                            ):
+                                a["triggered"] = True
+                                a["triggered_utc"] = utc_now_iso()
+                                triggered_now.append(a)
+                                _append_audit(state, "ALERT_TRIGGERED", "ALERT", f"XAUUSD hit ${mid:.2f} ({a['condition']} ${a['price']:.2f})")
+                                changed = True
+                    if changed:
+                        _save_ledger(state)
+                account = _enrich_paper_account(state, quote)
+
+            await websocket.send_json({
+                "type": "tick",
+                "quote": quote,
+                "sessions": sessions,
+                "triggered_alerts": triggered_now,
+                "paper_summary": {
+                    "equity": account["equity"],
+                    "unrealized_pnl": account["unrealized_pnl"],
+                    "open_positions": len(account["positions"]),
+                },
+            })
+            await asyncio.sleep(1.5)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        return
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.getenv("PORT", os.getenv("QUANTSHELBY_GOLD_PORT", "8080")))
+    host = os.getenv("QUANTSHELBY_GOLD_HOST", "127.0.0.1")
+    url = f"http://127.0.0.1:{port}"
+    print(f"\n>>> QuantShelby GOLD (XAUUSD Institutional AI Terminal) running at {url} <<<\n")
+    if not os.getenv("QUANTSHELBY_NO_BROWSER"):
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=host, port=port, reload=False, log_level="info")

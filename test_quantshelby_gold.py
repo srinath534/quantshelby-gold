@@ -1,0 +1,246 @@
+"""Automated verification suite for QuantShelby GOLD (all 10 modules + security)."""
+from __future__ import annotations
+
+import math
+import re
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from backend.ai_agents import build_market_intelligence, build_trade_signals, run_ai_copilot
+from backend.backtest_engine import compare_all_strategies, run_backtest
+from backend.models import BacktestRequest, Candle, RiskCalculationRequest
+from backend.risk_engine import calculate_risk_metrics
+from backend.smc_engine import compute_smc_analysis
+from backend.quant_engine import compute_quant_lab_bundle
+from backend.technical_engine import compute_technical_analysis
+from server import app
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _fixture_candles(n: int = 220) -> list[Candle]:
+    """Deterministic test fixture OHLCV strictly for unit testing math/engines."""
+    out = []
+    px = 2620.0
+    t0 = 1730000000
+    for i in range(n):
+        drift = 0.65 * math.sin(i / 11.0) + 0.18 * math.cos(i / 4.0) + (0.25 if i % 19 == 0 else 0.0)
+        o = px
+        c = o + drift * 4.5
+        h = max(o, c) + 3.2 + abs(math.sin(i)) * 2.1
+        l = min(o, c) - 3.0 - abs(math.cos(i)) * 1.9
+        out.append(Candle(time=t0 + i * 3600, open=round(o, 2), high=round(h, 2), low=round(l, 2), close=round(c, 2), volume=1200.0 + (i % 7) * 150.0))
+        px = c
+    return out
+
+
+class TestQuantShelbyGold(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+        cls.candles = _fixture_candles(240)
+
+    def test_01_health_and_ui_all_10_tabs(self) -> None:
+        r = self.client.get("/api/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["instrument"], "XAUUSD")
+
+        ui = self.client.get("/")
+        self.assertEqual(ui.status_code, 200)
+        html = ui.text
+        for i in range(1, 11):
+            self.assertIn(f'id="tab-t{i}"', html, f"Missing tab panel t{i}")
+        self.assertIn("LightweightCharts", (ROOT / "static" / "app.js").read_text(encoding="utf-8"))
+
+    def test_02_security_no_api_keys_in_frontend(self) -> None:
+        for fname in ("index.html", "styles.css", "app.js"):
+            txt = (ROOT / "static" / fname).read_text(encoding="utf-8")
+            self.assertNotIn("OANDA_API_KEY", txt)
+            self.assertNotIn("GEMINI_API_KEY", txt)
+            self.assertNotIn("OPENAI_API_KEY", txt)
+            self.assertNotIn("sk-", txt)
+
+    def test_03_technical_and_smc_engines(self) -> None:
+        tech = compute_technical_analysis(self.candles)
+        self.assertTrue(tech["available"])
+        self.assertIn("rsi_14", tech["summary"])
+        self.assertEqual(len(tech["ma_matrix"]), 8)
+        self.assertTrue(len(tech["fibonacci"]["levels"]) >= 7)
+
+        smc = compute_smc_analysis(self.candles)
+        self.assertTrue(smc["available"])
+        self.assertIn("dealing_range", smc)
+        self.assertIn("order_blocks", smc)
+        self.assertIn("fair_value_gaps", smc)
+
+    def test_04_ai_intelligence_signals_and_copilot(self) -> None:
+        tech = compute_technical_analysis(self.candles)
+        smc = compute_smc_analysis(self.candles)
+        quote = {"status": "LIVE", "bid": 2650.10, "ask": 2650.35, "mid": 2650.22, "spread": 0.25, "source": "TestFixture"}
+        macro = {"macro_bias": "BULLISH", "dxy": {"value": 103.5}, "us10y": {"value": 4.25}, "news_sentiment": {"label": "BULLISH", "score": 0.4, "headline_count": 3}}
+
+        intel = build_market_intelligence(quote, {"H1": tech, "H4": tech}, smc, macro, "H1")
+        self.assertTrue(intel["available"])
+        self.assertIn("regime", intel)
+
+        sigs = build_trade_signals(quote, tech, smc, macro, "H1")
+        self.assertTrue(sigs["available"])
+        setup = sigs["primary_setup"]
+        self.assertIn(setup["action"], ("BUY", "SELL", "WAIT"))
+        self.assertTrue(len(setup["evidence"]) >= 2)
+        self.assertIn("invalidation_condition", setup)
+
+        cop = run_ai_copilot(
+            "Evaluate the current XAUUSD trade setup and SMC liquidity",
+            {"timeframe": "H1", "quote": quote, "intelligence": intel, "signals": sigs, "technical": tech, "smc": smc, "fundamentals": macro, "paper_account": {"equity": 100000, "positions": [], "closed_trades": []}},
+        )
+        self.assertIn("reply", cop)
+        self.assertGreaterEqual(len(cop["context_tabs_used"]), 8)
+
+    def test_05_risk_calculator_math(self) -> None:
+        res = calculate_risk_metrics(RiskCalculationRequest(
+            account_balance=100000, risk_pct=1.0, entry_price=2650.0, stop_loss=2640.0, take_profit=2675.0, leverage=100
+        ))
+        self.assertEqual(res["side"], "BUY")
+        self.assertEqual(res["risk_amount_usd"], 1000.0)
+        self.assertEqual(res["position_ounces"], 100.0)
+        self.assertEqual(res["position_lots"], 1.0)
+        self.assertEqual(res["rr_ratio"], 2.5)
+        self.assertTrue(res["approved"])
+
+    def test_06_backtest_with_costs_and_oos(self) -> None:
+        req = BacktestRequest(strategy="ema_adx_trend", timeframe="H1", spread_usd=0.25, slippage_usd=0.10, commission_per_lot=7.0, oos_split=0.30)
+        res = run_backtest(self.candles, req)
+        self.assertTrue(res["available"])
+        self.assertIn("in_sample", res)
+        self.assertIn("out_of_sample", res)
+        self.assertTrue(len(res["equity_curve"]) > 100)
+        cmp_rows = compare_all_strategies(self.candles, req)
+        self.assertEqual(len(cmp_rows), 5)
+
+    def test_07_execution_safety_confirmation_and_kill_switch(self) -> None:
+        self.client.post("/api/kill-switch?active=false")
+        # Unconfirmed order must be rejected
+        r1 = self.client.post("/api/paper/order", json={"side": "BUY", "lots": 0.5, "confirmed": False, "entry_price": 2650.0, "order_type": "LIMIT"})
+        self.assertEqual(r1.status_code, 400)
+
+        # Broker execution must be rejected unless explicitly configured
+        r2 = self.client.post("/api/paper/order", json={"side": "BUY", "lots": 0.5, "confirmed": True, "mode": "BROKER", "entry_price": 2650.0, "order_type": "LIMIT"})
+        self.assertEqual(r2.status_code, 403)
+
+        # Kill switch must block orders
+        self.client.post("/api/kill-switch?active=true")
+        r3 = self.client.post("/api/paper/order", json={"side": "BUY", "lots": 0.5, "confirmed": True, "entry_price": 2650.0, "order_type": "LIMIT"})
+        self.assertEqual(r3.status_code, 403)
+        self.client.post("/api/kill-switch?active=false")
+
+    def test_08_html_js_id_integrity(self) -> None:
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
+        html_ids = set(re.findall(r'id=["\']([^"\']+)["\']', html))
+        js_ids = set(re.findall(r'\$\(\s*["\']([^"\']+)["\']\s*\)', js))
+        missing = [i for i in js_ids if i not in html_ids and "${" not in i]
+        self.assertEqual(missing, [], f"Missing HTML IDs referenced by app.js: {missing}")
+
+
+
+    def test_09_advanced_quant_lab_all_three_pillars(self) -> None:
+        ql = compute_quant_lab_bundle(self.candles, spot_price=2650.0, option_strike=2650.0, tenor_days=30.0, exec_lots=10.0)
+        self.assertTrue(ql["available"])
+        rv = ql["stochastic_pricing"]["rough_volatility"]
+        self.assertTrue(0.05 <= rv["hurst_H"] <= 0.85)
+        call = ql["stochastic_pricing"]["aad_call"]
+        self.assertTrue(0.35 < call["greeks_aad"]["delta"] < 0.70)
+        self.assertGreater(call["greeks_aad"]["vega_per_1pct"], 0.0)
+        self.assertIn("levy_area", ql["stochastic_pricing"]["path_signature"])
+        self.assertEqual(len(ql["hft_microstructure"]["almgren_chriss"]["schedule"]), 6)
+        self.assertEqual(len(ql["ml_portfolio_risk"]["hmm_regimes"]["state_probabilities"]), 3)
+        self.assertTrue(ql["ml_portfolio_risk"]["evt_tail_risk"]["available"])
+
+
+
+    def test_10_orderflow_and_bookmap_engine(self):
+        from backend.orderflow_engine import compute_volume_profile, compute_candle_footprint
+
+        # 1. Verify Volume Profile POC, VAH, VAL & 3x+ Diagonal Imbalance math
+        pairs = [
+            (2650.0, 10.0, 2.0),
+            (2651.0, 45.0, 40.0),   # POC
+            (2652.0, 20.0, 5.0),    # BUY IMB 3x+
+            (2649.0, 3.0, 18.0),    # SELL IMB 3x+
+        ]
+        vp = compute_volume_profile(pairs, bucket_size=1.0)
+        self.assertEqual(vp["poc"], 2651.0)
+        self.assertGreaterEqual(vp["vah"], vp["poc"])
+        self.assertLessEqual(vp["val"], vp["poc"])
+        imbs = {lv["price"]: lv["imbalance"] for lv in vp["levels"]}
+        self.assertEqual(imbs[2652.0], "BUY IMB 3x+")
+        self.assertEqual(imbs[2649.0], "SELL IMB 3x+")
+
+        # 2. Verify Candle Footprint & /api/orderflow endpoint
+        fp = compute_candle_footprint(self.candles, bucket_size=1.0)
+        self.assertTrue(fp["available"])
+        self.assertIsNotNone(fp["profile"]["poc"])
+
+        r = self.client.get("/api/orderflow?timeframe=H1&bucket=1.0")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertIn("l2_available", data)
+        self.assertIn("volume_profile", data)
+        self.assertIn("bookmap_history", data)
+
+
+
+    def test_11_exness_mt5_bridge_and_priority(self):
+        from backend.exness_mt5 import exness_mt5_bridge
+        from backend.models import QuoteData
+        from backend.market_data import XAUUSDMarketDataEngine
+
+        st = exness_mt5_bridge.get_status()
+        self.assertIn("mt5_installed", st)
+        self.assertIn("connected", st)
+
+        # Verify Priority #1 routing when Exness MT5 returns a live quote
+        mock_q = QuoteData(
+            symbol="XAUUSD", status="LIVE", bid=2655.10, ask=2655.30, mid=2655.20,
+            spread=0.20, spread_pips=2.0, timestamp_utc="2026-12-05T10:00:00Z",
+            source="Exness MT5 Live (XAUUSDm @ Exness-MT5Real8)", latency_ms=1.2,
+        )
+        orig_fn = exness_mt5_bridge.get_live_quote
+        try:
+            exness_mt5_bridge.get_live_quote = lambda: mock_q
+            eng = XAUUSDMarketDataEngine()
+            q = eng.get_live_quote()
+            self.assertEqual(q.status, "LIVE")
+            self.assertEqual(q.bid, 2655.10)
+            self.assertIn("Exness MT5 Live", q.source)
+        finally:
+            exness_mt5_bridge.get_live_quote = orig_fn
+
+
+
+    def test_12_dev_telemetry_and_cache_ops(self):
+        r = self.client.get("/api/dev/telemetry")
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        self.assertIn("venues", d)
+        self.assertIn("exness_mt5", d)
+        self.assertIn("uptime_sec", d)
+
+        rc = self.client.post("/api/dev/clear-cache")
+        self.assertEqual(rc.status_code, 200)
+        self.assertEqual(rc.json()["status"], "cleared")
+
+    def test_13_trade_journal_analytics(self):
+        r = self.client.get("/api/journal")
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        self.assertIn("stats", d)
+        self.assertIn("equity_curve", d)
+        self.assertIn("closed_trades", d)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,44 @@
+{
+  "balance": 99973.5,
+  "positions": [],
+  "closed_trades": [
+    {
+      "id": "XAU-FFC2D243",
+      "symbol": "XAUUSD",
+      "mode": "PAPER",
+      "side": "BUY",
+      "order_type": "MARKET",
+      "lots": 0.5,
+      "entry_price": 3795.18,
+      "stop_loss": null,
+      "take_profit": null,
+      "opened_utc": "2026-12-05T11:04:09Z",
+      "rationale": "",
+      "quote_source": "Swissquote Institutional Spot XAU/USD \u2022 3-Venue Verified",
+      "exit_price": 3794.65,
+      "realized_pnl": -26.5,
+      "closed_utc": "2026-12-05T11:04:17Z"
+    }
+  ],
+  "alerts": [],
+  "audit_log": [
+    {
+      "timestamp_utc": "2026-12-05T11:04:17Z",
+      "event": "POSITION_CLOSED",
+      "mode": "PAPER",
+      "detail": "Closed XAU-FFC2D243 @ $3794.65 | Realized P&L: $-26.50"
+    },
+    {
+      "timestamp_utc": "2026-12-05T11:04:09Z",
+      "event": "ORDER_FILLED",
+      "mode": "PAPER",
+      "detail": "BUY 0.5 lots XAUUSD @ $3795.18 (SL: None, TP: None)"
+    },
+    {
+      "timestamp_utc": "2026-12-05T11:04:09Z",
+      "event": "SYSTEM_INIT",
+      "mode": "PAPER",
+      "detail": "QuantShelby GOLD initialized in Paper Execution mode. Live broker routing disabled."
+    }
+  ]
+}

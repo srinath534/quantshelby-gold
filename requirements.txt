@@ -1,0 +1,8 @@
+# QuantShelby GOLD — Institutional XAUUSD AI Trading Terminal
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+websockets>=13.0
+pydantic>=2.7.0
+requests>=2.32.0
+numpy>=1.26.0
+pandas>=2.2.0

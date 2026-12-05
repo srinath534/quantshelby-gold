@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuantShelby GOLD — Institutional XAUUSD Quant & AI Terminal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- LEFT HERITAGE SIDEBAR -->
+    <aside class="sidebar">
+      <div>
+        <div class="shelby-crest">
+          <div class="shelby-wordmark">QUANTSHELBY</div>
+          <div class="shelby-gold-sub">GOLD</div>
+          <div class="shelby-emblem">S</div>
+          <div class="shelby-est">EST. 1919 • BY ORDER OF SHELBY CO. LTD.</div>
+        </div>
+
+        <nav class="side-nav" role="tablist">
+          <button class="side-btn tab-btn active" data-tab="t1"><span class="side-num">01</span><span>Gold Terminal</span></button>
+          <button class="side-btn tab-btn" data-tab="t2"><span class="side-num">02</span><span>Live Charts</span></button>
+          <button class="side-btn tab-btn" data-tab="t3"><span class="side-num">03</span><span>AI Market Intel</span></button>
+          <button class="side-btn tab-btn" data-tab="t4"><span class="side-num">04</span><span>AI Trade Signals</span></button>
+          <button class="side-btn tab-btn" data-tab="t5"><span class="side-num">05</span><span>Technical Analysis</span></button>
+          <button class="side-btn tab-btn" data-tab="t6"><span class="side-num">06</span><span>Macro &amp; News</span></button>
+          <button class="side-btn tab-btn" data-tab="t7"><span class="side-num">07</span><span>Smart Money / SMC</span></button>
+          <button class="side-btn tab-btn" data-tab="t8"><span class="side-num">08</span><span>Risk Management</span></button>
+          <button class="side-btn tab-btn" data-tab="t9"><span class="side-num">09</span><span>Strategy Lab</span></button>
+          <button class="side-btn tab-btn" data-tab="t11"><span class="side-num">10</span><span>Quant Lab (AAD/HFT)</span></button>
+          <button class="side-btn tab-btn" data-tab="t10"><span class="side-num">11</span><span>AI Copilot Brain</span></button>
+          <button class="side-btn tab-btn" data-tab="t12"><span class="side-num">12</span><span>Orderflow &amp; Bookmap</span></button>
+          <button class="side-btn tab-btn" data-tab="t13"><span class="side-num">13</span><span>Dev &amp; Feed Telemetry</span></button>
+          <button class="side-btn tab-btn" data-tab="t14"><span class="side-num">14</span><span>Trade Journal</span></button>
+        </nav>
+      </div>
+
+      <div class="side-footer">
+        <strong>XAUUSD DESK • PAPER MODE</strong>
+        Keys: 1–9, 0, C, B, D, J, / (Search)
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE COLUMN -->
+    <div class="workspace-col">
+      <header class="topbar">
+        <div class="ticker-strip">
+          <span class="ticker-pair">XAUUSD</span>
+          <span id="hdr-mid" class="ticker-price mono gold">--.--</span>
+          <span id="hdr-chg" class="ticker-meta mono">--</span>
+          <span class="ticker-meta mono">BID <strong id="hdr-bid">--</strong></span>
+          <span class="ticker-meta mono">ASK <strong id="hdr-ask">--</strong></span>
+          <span class="ticker-meta mono">SPR <strong id="hdr-spr">--</strong></span>
+        </div>
+        <input id="cmd-search" class="cmd-search" type="text" placeholder="Search tab / cmd (press /)..." list="cmd-datalist" />
+        <datalist id="cmd-datalist">
+          <option value="01 Gold Terminal"></option>
+          <option value="02 Live Charts"></option>
+          <option value="03 AI Market Intel"></option>
+          <option value="04 AI Trade Signals"></option>
+          <option value="05 Technical Analysis"></option>
+          <option value="06 Macro &amp; News"></option>
+          <option value="07 Smart Money SMC"></option>
+          <option value="08 Position Sizing"></option>
+          <option value="09 Strategy Lab Backtest"></option>
+          <option value="10 Quant Lab AAD HFT"></option>
+          <option value="11 AI Copilot Brain"></option>
+          <option value="12 Orderflow Bookmap"></option>
+          <option value="13 Dev Feed Telemetry Exness"></option>
+          <option value="14 Trade Journal Analytics"></option>
+        </datalist>
+
+        <div class="topbar-right">
+          <div id="feed-pill" class="net-pill"><span class="dot"></span><span id="feed-status-txt">CONNECTING (GOLD NETWORK)</span></div>
+          <div id="utc-clock" class="net-pill mono">--:--:-- UTC</div>
+          <button id="btn-kill-switch" class="btn btn-sm btn-kill">KILL SWITCH</button>
+          <button id="btn-refresh" class="btn btn-sm btn-gold">SYNC ALL</button>
+          <button id="btn-open-settings" class="btn btn-sm">SETTINGS</button>
+        </div>
+      </header>
+
+      <main class="main-wrap">
+        <!-- ==================== TAB 01: GOLD TERMINAL ==================== -->
+        <section id="tab-t1" class="tab-panel active">
+          <div id="global-feed-warning" class="notice-box err" style="display:none;margin-bottom:12px;"></div>
+
+          <div class="grid g-5" style="margin-bottom:12px;">
+            <div class="kpi-card">
+              <div class="kpi-lbl">XAUUSD SPOT BID / ASK</div>
+              <div id="t1-bid-ask" class="kpi-val mono gold">-- / --</div>
+              <div id="t1-source" class="kpi-sub">Source: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">DAILY OPEN / CHANGE</div>
+              <div id="t1-open-chg" class="kpi-val mono">--</div>
+              <div id="t1-prev-close" class="kpi-sub">Prev Spot Close: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">DAILY HIGH / LOW</div>
+              <div id="t1-hl" class="kpi-val mono">-- / --</div>
+              <div id="t1-range" class="kpi-sub">Day Range: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">VOLATILITY &amp; SPREAD</div>
+              <div id="t1-atr" class="kpi-val mono">--</div>
+              <div id="t1-spread-detail" class="kpi-sub">Spread: -- | Latency: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">TOTAL PAPER EQUITY</div>
+              <div id="t1-equity" class="kpi-val mono gold">$100,000.00</div>
+              <div id="t1-upnl" class="kpi-sub mono">Unrealized: $0.00</div>
+            </div>
+          </div>
+
+          <div class="grid g-main-side">
+            <div class="grid" style="align-content:start;">
+              <div class="panel">
+                <div class="panel-head">
+                  <span class="panel-title">AI Market Overview &amp; Global Gold Sessions</span>
+                  <span id="t1-session-badge" class="badge b-gold">--</span>
+                </div>
+                <p id="t1-ai-overview" style="margin-bottom:10px;color:var(--text);">Loading verified XAUUSD intelligence...</p>
+                <div id="t1-sessions-grid" class="grid g-4"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <span class="panel-title">Active Paper Positions &amp; Activity Audit Log</span>
+                  <span class="panel-sub">Isolated paper ledger</span>
+                </div>
+                <div class="table-wrap" style="margin-bottom:12px;">
+                  <table>
+                    <thead><tr><th>ID</th><th>Side</th><th>Lots</th><th>Entry</th><th>Mark</th><th>SL / TP</th><th>Unrealized P&amp;L</th><th>Action</th></tr></thead>
+                    <tbody id="t1-positions-body"><tr><td colspan="8" class="muted">No open paper positions.</td></tr></tbody>
+                  </table>
+                </div>
+                <div id="t1-closed-summary" class="notice-box" style="margin-bottom:10px;font-size:11px;">Closed Paper Trades: 0 | Realized P&amp;L: $0.00 | Win Rate: --</div>
+                <div class="panel-sub" style="margin-bottom:6px;text-transform:uppercase;letter-spacing:0.6px;">Activity &amp; Safety Audit Log</div>
+                <div class="table-wrap" style="max-height:175px;overflow-y:auto;">
+                  <table>
+                    <thead><tr><th>Timestamp (UTC)</th><th>Event</th><th>Mode</th><th>Details</th></tr></thead>
+                    <tbody id="t1-audit-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel" style="align-self:start;">
+              <div class="panel-head">
+                <span class="panel-title">Execution Ticket (XAUUSD)</span>
+                <span class="badge b-gold">CONFIRM REQUIRED</span>
+              </div>
+              <div class="form-grid" style="margin-bottom:10px;">
+                <div class="field"><label>Order Type</label><select id="ord-type"><option value="MARKET">MARKET</option><option value="LIMIT">LIMIT</option></select></div>
+                <div class="field">
+                  <label>Volume (Lots • 100 oz)</label>
+                  <input id="ord-lots" type="number" step="0.01" min="0.01" max="5" value="0.50" />
+                  <div class="btn-group" style="margin-top:2px;">
+                    <button type="button" class="lot-pill" data-lots="0.10">0.10</button>
+                    <button type="button" class="lot-pill active" data-lots="0.50">0.50</button>
+                    <button type="button" class="lot-pill" data-lots="1.00">1.00</button>
+                    <button type="button" class="lot-pill" data-lots="2.00">2.00</button>
+                  </div>
+                </div>
+                <div class="field"><label>Entry Price (Limit)</label><input id="ord-entry" type="number" step="0.01" placeholder="Live Market" /></div>
+                <div class="field"><label>Stop-Loss ($)</label><input id="ord-sl" type="number" step="0.01" placeholder="Optional" /></div>
+                <div class="field"><label>Take-Profit ($)</label><input id="ord-tp" type="number" step="0.01" placeholder="Optional" /></div>
+                <div class="field"><label>Routing Mode</label><select id="ord-mode"><option value="PAPER">PAPER LEDGER</option><option value="BROKER">BROKER API (LOCKED)</option></select></div>
+              </div>
+              <div class="field" style="margin-bottom:10px;">
+                <label>Trade Rationale / Journal Note</label>
+                <input id="ord-note" type="text" placeholder="e.g., H1 Bullish OB pullback + HMM Low-Vol" />
+              </div>
+              <div id="ord-rk-preview" class="notice-box" style="margin-bottom:10px;font-size:11px;">Notional: -- | Est. SL Risk: -- | Est. TP Reward: --</div>
+              <div class="grid g-2">
+                <button id="btn-order-buy" class="btn btn-buy">BUY XAUUSD</button>
+                <button id="btn-order-sell" class="btn btn-crimson">SELL XAUUSD</button>
+              </div>
+              <div class="panel-sub" style="margin-top:10px;">
+                Broker execution requires server-side credentials and explicit opt-in. All orders obey position limits &amp; Kill Switch.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 02: LIVE CHARTS ==================== -->
+        <section id="tab-t2" class="tab-panel">
+          <div class="panel">
+            <div class="chart-toolbar">
+              <div class="btn-group" id="tf-selector">
+                <button class="btn btn-sm btn-tf" data-tf="M1">M1</button>
+                <button class="btn btn-sm btn-tf" data-tf="M5">M5</button>
+                <button class="btn btn-sm btn-tf" data-tf="M15">M15</button>
+                <button class="btn btn-sm btn-tf" data-tf="M30">M30</button>
+                <button class="btn btn-sm btn-tf active" data-tf="H1">H1</button>
+                <button class="btn btn-sm btn-tf" data-tf="H4">H4</button>
+                <button class="btn btn-sm btn-tf" data-tf="D1">D1</button>
+                <button class="btn btn-sm btn-tf" data-tf="W1">W1</button>
+              </div>
+              <div class="btn-group">
+                <select id="chart-style" class="btn btn-sm" style="background:var(--panel-elev);color:var(--gold-bright);">
+                  <option value="candles" selected>Candles</option>
+                  <option value="heikin">Heikin-Ashi</option>
+                  <option value="area">Gold Area</option>
+                </select>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-ema" checked /> EMA 20/50/200</label>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-vwap" checked /> VWAP</label>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-bb" /> Bollinger</label>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-vol" checked /> Volume</label>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-smc" checked /> SMC OB/FVG</label>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-fib" /> Auto-Fib</label>
+              </div>
+            </div>
+
+            <div class="chart-toolbar" style="padding-top:6px;border-top:1px solid var(--border);margin-bottom:8px;">
+              <div class="btn-group">
+                <button id="btn-draw-hline" class="btn btn-sm btn-gold">Click Horizontal Line</button>
+                <button id="btn-draw-trend" class="btn btn-sm">Click 2-Pt Trendline</button>
+                <button id="btn-draw-prompt" class="btn btn-sm">+ Price Level</button>
+                <button id="btn-clear-lines" class="btn btn-sm">Clear Drawings</button>
+                <button id="btn-fit-chart" class="btn btn-sm">Fit Zoom</button>
+                <button id="btn-snap-chart" class="btn btn-sm">Export PNG</button>
+              </div>
+              <div class="btn-group">
+                <span id="t2-session-strip" class="badge b-gold">SESSION: --</span>
+                <span id="chart-source-badge" class="badge b-dim">--</span>
+              </div>
+            </div>
+
+            <div id="draw-banner" class="draw-banner">
+              <span id="draw-banner-txt">Drawing Mode Active</span>
+              <button id="btn-cancel-draw" class="btn btn-sm">Cancel (Esc)</button>
+            </div>
+
+            <div id="chart-main" class="chart-box" style="height:460px;">
+              <div id="chart-hud" class="chart-hud">XAUUSD • Hover chart for OHLCV</div>
+              <div id="chart-empty-msg" class="chart-empty" style="display:none;"></div>
+            </div>
+            <div class="grid g-2">
+              <div><div class="panel-sub" style="margin-top:6px;">RSI (14) — Overbought 70 / Oversold 30</div><div id="chart-rsi" class="subchart-box"></div></div>
+              <div><div class="panel-sub" style="margin-top:6px;">MACD (12, 26, 9) — Line / Signal / Histogram</div><div id="chart-macd" class="subchart-box"></div></div>
+            </div>
+          </div>
+
+          <div class="grid g-2" style="margin-top:12px;">
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">XAUUSD Price Alerts</span><span class="panel-sub">Live WebSocket Monitored</span></div>
+              <div class="grid g-3" style="margin-bottom:10px;">
+                <div class="field"><label>Target Price ($)</label><input id="alert-price" type="number" step="0.01" placeholder="e.g. 2650.00" /></div>
+                <div class="field"><label>Condition</label><select id="alert-cond"><option value="ABOVE">CROSSES ABOVE</option><option value="BELOW">CROSSES BELOW</option></select></div>
+                <div class="field"><label>Note</label><input id="alert-note" type="text" placeholder="London breakout" /></div>
+              </div>
+              <button id="btn-add-alert" class="btn btn-gold btn-sm">CREATE PRICE ALERT</button>
+              <div class="table-wrap" style="margin-top:10px;">
+                <table><thead><tr><th>Price</th><th>Condition</th><th>Note</th><th>Status</th><th></th></tr></thead><tbody id="alerts-body"></tbody></table>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">Drawn Watch Levels &amp; Trendlines</span><span class="panel-sub">Click chart or add manually</span></div>
+              <div id="watch-levels-list" class="muted">Use "Click Horizontal Line" or "Click 2-Pt Trendline" to draw directly on the chart.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 03: AI MARKET INTELLIGENCE ==================== -->
+        <section id="tab-t3" class="tab-panel">
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-lbl">MARKET REGIME</div><div id="t3-regime" class="kpi-val gold">--</div><div class="kpi-sub">AI Regime Classifier</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">TREND STRENGTH (ADX)</div><div id="t3-trend" class="kpi-val mono">--</div><div class="prog-track"><div id="t3-trend-bar" class="prog-fill" style="width:0%;"></div></div><div id="t3-trend-lbl" class="kpi-sub">--</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">VOLATILITY REGIME</div><div id="t3-vol" class="kpi-val">--</div><div class="prog-track"><div id="t3-vol-bar" class="prog-fill" style="width:0%;"></div></div><div id="t3-atr-pct" class="kpi-sub mono">--</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">SMC + MACRO ALIGNMENT</div><div id="t3-align" class="kpi-val">--</div><div class="kpi-sub">Cross-Agent Consensus</div></div>
+          </div>
+          <div class="grid g-main-side">
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">Multi-Timeframe Interpretation (M15 / H1 / H4 / D1)</span><span class="badge b-gold">VERIFIED CANDLES</span></div>
+              <div class="table-wrap"><table><thead><tr><th>Timeframe</th><th>Bias</th><th>Close ($)</th><th>ADX (14)</th><th>RSI (14)</th><th>EMA Alignment</th></tr></thead><tbody id="t3-mtf-body"></tbody></table></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">AI Market Summary</span><span class="badge b-dim">AI ANALYSIS</span></div>
+              <div id="t3-confluence-strip" class="btn-group" style="margin-bottom:10px;"></div>
+              <p id="t3-summary" style="line-height:1.65;margin-bottom:10px;">--</p>
+              <div id="t3-sources" class="panel-sub">Sources: --</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 04: AI TRADE SIGNALS ==================== -->
+        <section id="tab-t4" class="tab-panel">
+          <div class="notice-box" style="margin-bottom:12px;">
+            <strong>Analytical Transparency:</strong> AI setups combine verified technical, SMC, and macro observations. Profits are never guaranteed; verify invalidation conditions and risk limits before acting.
+          </div>
+          <div class="grid g-main-side">
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">Primary XAUUSD Trade Setup (<span id="t4-tf">H1</span>)</span><span id="t4-action-badge" class="badge b-gold">WAIT</span></div>
+              <div class="grid g-4" style="margin-bottom:12px;">
+                <div class="kpi-card"><div class="kpi-lbl">ENTRY PRICE / ZONE</div><div id="t4-entry" class="kpi-val mono gold">--</div><div id="t4-zone" class="kpi-sub mono">Zone: --</div></div>
+                <div class="kpi-card"><div class="kpi-lbl">STOP-LOSS</div><div id="t4-sl" class="kpi-val mono neg">--</div><div class="kpi-sub">ATR-Calibrated</div></div>
+                <div class="kpi-card"><div class="kpi-lbl">TP1 / TP2 / TP3</div><div id="t4-tps" class="kpi-val mono pos" style="font-size:14px;">--</div><div id="t4-rr" class="kpi-sub mono">R:R --</div></div>
+                <div class="kpi-card"><div class="kpi-lbl">CONFIDENCE</div><div id="t4-conf" class="kpi-val mono gold">--%</div><div id="t4-scores" class="kpi-sub mono">Bull -- / Bear --</div></div>
+              </div>
+              <div style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;font-size:10.5px;" class="mono">
+                  <span class="pos">BULL CONFLUENCE</span>
+                  <span id="t4-tug-lbl" class="gold">50% / 50%</span>
+                  <span class="neg">BEAR CONFLUENCE</span>
+                </div>
+                <div class="tug-bar">
+                  <div id="t4-tug-bull" class="tug-bull" style="width:50%;"></div>
+                  <div id="t4-tug-bear" class="tug-bear" style="width:50%;"></div>
+                </div>
+              </div>
+              <div style="margin-bottom:10px;"><div class="panel-sub" style="text-transform:uppercase;margin-bottom:4px;">Reasoning Summary</div><p id="t4-reasoning">--</p></div>
+              <div style="margin-bottom:12px;"><div class="panel-sub" style="text-transform:uppercase;margin-bottom:4px;">Invalidation Condition</div><div id="t4-invalidation" class="notice-box err">--</div></div>
+              <div class="btn-group">
+                <button id="btn-sig-to-risk" class="btn btn-gold">Load into Risk Calculator</button>
+                <button id="btn-sig-to-ticket" class="btn btn-crimson">Prefill Paper Ticket</button>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">Supporting Evidence &amp; Sources</span><span id="t4-ts" class="panel-sub mono">--</span></div>
+              <ul id="t4-evidence" style="padding-left:16px;display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></ul>
+              <div id="t4-sources" class="panel-sub">Sources: --</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 05: TECHNICAL ANALYSIS ==================== -->
+        <section id="tab-t5" class="tab-panel">
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-lbl">RSI (14) MOMENTUM</div><div id="t5-kpi-rsi" class="kpi-val mono gold">--</div><div id="t5-kpi-rsi-sub" class="kpi-sub">--</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">ADX (14) TREND</div><div id="t5-kpi-adx" class="kpi-val mono">--</div><div class="kpi-sub">Trend Strength (&gt;25 Strong)</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">BOLLINGER WIDTH</div><div id="t5-kpi-bbw" class="kpi-val mono">--</div><div class="kpi-sub">Volatility Compression</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">PRICE VS VWAP</div><div id="t5-kpi-vwap" class="kpi-val mono">--</div><div class="kpi-sub">Intraday Fair Value</div></div>
+          </div>
+          <div class="grid g-3" style="margin-bottom:12px;">
+            <div class="panel"><div class="panel-head"><span class="panel-title">Moving Average Matrix</span><span id="t5-ma-score" class="badge b-gold">--</span></div><div class="table-wrap"><table><thead><tr><th>Indicator</th><th>Value ($)</th><th>Dist ($)</th><th>Signal</th></tr></thead><tbody id="t5-ma-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Fibonacci Levels</span><span id="t5-fib-dir" class="panel-sub">--</span></div><div class="table-wrap"><table><thead><tr><th>Ratio</th><th>Level ($)</th><th>Zone</th></tr></thead><tbody id="t5-fib-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Support &amp; Resistance</span><span class="panel-sub">Swing Pivots</span></div><div class="table-wrap"><table><thead><tr><th>Type</th><th>Price ($)</th><th>Touches</th><th>Dist ($)</th></tr></thead><tbody id="t5-sr-body"></tbody></table></div></div>
+          </div>
+          <div class="grid g-2">
+            <div class="panel"><div class="panel-head"><span class="panel-title">RSI Divergences &amp; MACD</span><span id="t5-macd-badge" class="badge b-dim">--</span></div><div id="t5-div-list"></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Automated Chart Patterns</span><span class="panel-sub">Verified OHLC Geometry</span></div><div id="t5-patterns-list"></div></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 06: FUNDAMENTAL & NEWS ==================== -->
+        <section id="tab-t6" class="tab-panel">
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-lbl">US DOLLAR INDEX (DXY)</div><div id="t6-dxy" class="kpi-val mono gold">--</div><div id="t6-dxy-sub" class="kpi-sub">--</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">US 10Y TREASURY YIELD</div><div id="t6-us10y" class="kpi-val mono">--</div><div id="t6-us10y-sub" class="kpi-sub">--</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">30D CORRELATIONS</div><div id="t6-corr" class="kpi-val mono" style="font-size:15px;">--</div><div class="kpi-sub">XAU vs DXY / US10Y</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">AI NEWS SENTIMENT</div><div id="t6-sent" class="kpi-val">--</div><div id="t6-sent-sub" class="kpi-sub">--</div></div>
+          </div>
+          <div class="grid g-2">
+            <div class="panel"><div class="panel-head"><span class="panel-title">Macro Calendar (Fed / CPI / PCE / NFP)</span><span id="t6-macro-bias" class="badge b-gold">--</span></div><div id="t6-macro-factors" style="margin-bottom:10px;display:flex;flex-direction:column;gap:4px;"></div><div class="table-wrap"><table><thead><tr><th>Event</th><th>Impact</th><th>Schedule / Time</th><th>Gold Sensitivity</th></tr></thead><tbody id="t6-cal-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head">
+                <span class="panel-title">Live Gold &amp; Fed News Feed</span>
+                <div class="btn-group">
+                  <button class="btn btn-sm filter-btn active" data-news-filter="ALL">ALL</button>
+                  <button class="btn btn-sm filter-btn" data-news-filter="BULLISH">BULLISH</button>
+                  <button class="btn btn-sm filter-btn" data-news-filter="BEARISH">BEARISH</button>
+                </div>
+              </div><div id="t6-news-list" style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;"></div></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 07: SMART MONEY & LIQUIDITY ==================== -->
+        <section id="tab-t7" class="tab-panel">
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-lbl">FRESH ORDER BLOCKS</div><div id="t7-kpi-obs" class="kpi-val mono gold">--</div><div class="kpi-sub">Unmitigated Institutional Zones</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">UNMITIGATED FVGs</div><div id="t7-kpi-fvgs" class="kpi-val mono">--</div><div class="kpi-sub">Active Fair Value Imbalances</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">LATEST STRUCTURE</div><div id="t7-kpi-struct" class="kpi-val" style="font-size:15px;">--</div><div class="kpi-sub">Confirmed BOS / CHoCH</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">LATEST SWEEP</div><div id="t7-kpi-sweep" class="kpi-val" style="font-size:15px;">--</div><div class="kpi-sub">Stop-Hunt Liquidity Event</div></div>
+          </div>
+          <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-head"><span class="panel-title">Dealing Range — Premium / Equilibrium / Discount</span><span id="t7-bias-badge" class="badge b-gold">--</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;" class="mono">
+              <span>DISCOUNT LOW: <strong id="t7-low">--</strong></span>
+              <span>EQUILIBRIUM (50%): <strong id="t7-eq" class="gold">--</strong></span>
+              <span>PREMIUM HIGH: <strong id="t7-high">--</strong></span>
+            </div>
+            <div class="range-bar"><div id="t7-marker" class="range-marker" style="left:50%;"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;" class="muted"><span id="t7-zone-lbl">--</span><span id="t7-ote-lbl" class="mono">OTE Zones: --</span></div>
+          </div>
+          <div class="grid g-2" style="margin-bottom:12px;">
+            <div class="panel"><div class="panel-head"><span class="panel-title">Order Blocks (OB)</span><span class="panel-sub">Displacement Origins</span></div><div class="table-wrap"><table><thead><tr><th>Type</th><th>Zone ($)</th><th>Displacement</th><th>Status</th></tr></thead><tbody id="t7-ob-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Fair Value Gaps (FVG)</span><span class="panel-sub">3-Candle Imbalance</span></div><div class="table-wrap"><table><thead><tr><th>Type</th><th>Gap Zone ($)</th><th>Width</th><th>Status</th></tr></thead><tbody id="t7-fvg-body"></tbody></table></div></div>
+          </div>
+          <div class="grid g-2">
+            <div class="panel"><div class="panel-head"><span class="panel-title">Market Structure (BOS &amp; CHoCH)</span><span class="panel-sub">Confirmed Fractal Breaks</span></div><div class="table-wrap"><table><thead><tr><th>Event</th><th>Direction</th><th>Broken Level</th><th>Close</th></tr></thead><tbody id="t7-struct-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Liquidity Sweeps (BSL / SSL)</span><span class="panel-sub">Stop Hunts</span></div><div class="table-wrap"><table><thead><tr><th>Sweep Type</th><th>Swept Level</th><th>Wick Extreme</th><th>Bias</th></tr></thead><tbody id="t7-sweep-body"></tbody></table></div></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 08: RISK MANAGEMENT ==================== -->
+        <section id="tab-t8" class="tab-panel">
+          <div class="grid g-side-main">
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">XAUUSD Position Sizing &amp; Guardrails</span><span class="panel-sub">1 Lot = 100 Troy Oz</span></div>
+              <div class="form-grid" style="margin-bottom:10px;">
+                <div class="field"><label>Account Balance ($)</label><input id="rk-bal" type="number" value="100000" /></div>
+                <div class="field"><label>Risk Per Trade (%)</label><input id="rk-pct" type="number" step="0.1" value="1.0" /></div>
+                <div class="field"><label>Entry Price ($)</label><input id="rk-entry" type="number" step="0.01" value="2650.00" /></div>
+                <div class="field"><label>Stop-Loss ($)</label><input id="rk-sl" type="number" step="0.01" value="2635.00" /></div>
+                <div class="field"><label>Take-Profit ($)</label><input id="rk-tp" type="number" step="0.01" value="2685.00" /></div>
+                <div class="field"><label>Leverage (x)</label><input id="rk-lev" type="number" value="100" /></div>
+                <div class="field"><label>Daily Loss Limit (%)</label><input id="rk-dll" type="number" step="0.5" value="3.0" /></div>
+                <div class="field"><label>Max Drawdown Limit (%)</label><input id="rk-mdd" type="number" step="0.5" value="10.0" /></div>
+              </div>
+              <div class="btn-group">
+                <button id="btn-calc-risk" class="btn btn-crimson">CALCULATE SIZE</button>
+                <button id="btn-atr-sl" class="btn btn-gold">Auto-Fill 1.5x ATR Stop</button>
+                <button id="btn-rk-to-ticket" class="btn btn-buy">Send Sized Order to Ticket</button>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">Institutional Risk Audit Output</span><span id="rk-status-badge" class="badge b-pos">READY</span></div>
+              <div class="grid g-4" style="margin-bottom:12px;">
+                <div class="kpi-card"><div class="kpi-lbl">RECOMMENDED SIZE</div><div id="rk-lots" class="kpi-val mono gold">-- lots</div><div id="rk-oz" class="kpi-sub mono">-- oz</div></div>
+                <div class="kpi-card"><div class="kpi-lbl">RISK AMOUNT</div><div id="rk-usd" class="kpi-val mono neg">--</div><div id="rk-sl-dist" class="kpi-sub mono">SL Dist: --</div></div>
+                <div class="kpi-card"><div class="kpi-lbl">REWARD / R:R</div><div id="rk-rr" class="kpi-val mono pos">--</div><div id="rk-be" class="kpi-sub mono">Breakeven WR: --</div></div>
+                <div class="kpi-card"><div class="kpi-lbl">MARGIN &amp; EXPOSURE</div><div id="rk-margin" class="kpi-val mono">--</div><div id="rk-notional" class="kpi-sub mono">Notional: --</div></div>
+              </div>
+              <div id="rk-warnings" style="display:flex;flex-direction:column;gap:6px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 09: STRATEGY LAB & BACKTESTING ==================== -->
+        <section id="tab-t9" class="tab-panel">
+          <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-head"><span class="panel-title">Strategy Backtesting &amp; Out-of-Sample Lab</span><span id="bt-robust-badge" class="badge b-dim">IS / OOS READY</span></div>
+            <div class="grid g-5" style="margin-bottom:10px;">
+              <div class="field"><label>Strategy</label><select id="bt-strat"><option value="ema_adx_trend">EMA Crossover + ADX Trend</option><option value="smc_ob_fvg">SMC FVG + Trend Pullback</option><option value="rsi_divergence_reversion">RSI Extreme Mean-Reversion</option><option value="vwap_breakout">10-Bar Breakout + VWAP</option><option value="bollinger_squeeze">Bollinger Volatility Squeeze</option></select></div>
+              <div class="field"><label>Timeframe</label><select id="bt-tf"><option value="H1" selected>H1</option><option value="H4">H4</option><option value="D1">D1</option><option value="M15">M15</option></select></div>
+              <div class="field"><label>Spread ($)</label><input id="bt-spr" type="number" step="0.05" value="0.25" /></div>
+              <div class="field"><label>Slippage ($)</label><input id="bt-slip" type="number" step="0.05" value="0.10" /></div>
+              <div class="field"><label>Commission ($/lot)</label><input id="bt-comm" type="number" step="1" value="7.0" /></div>
+              <div class="field"><label>Capital ($)</label><input id="bt-cap" type="number" value="100000" /></div>
+              <div class="field"><label>Risk/Trade (%)</label><input id="bt-risk" type="number" step="0.25" value="1.0" /></div>
+              <div class="field"><label>OOS Split (0.1–0.5)</label><input id="bt-oos" type="number" step="0.05" value="0.30" /></div>
+              <div class="field"><label>ATR SL Mult</label><input id="bt-slm" type="number" step="0.25" value="1.5" /></div>
+              <div class="field"><label>ATR TP Mult</label><input id="bt-tpm" type="number" step="0.25" value="3.0" /></div>
+            </div>
+            <button id="btn-run-bt" class="btn btn-crimson">RUN BACKTEST &amp; COMPARE</button>
+            <span id="bt-status" class="panel-sub" style="margin-left:10px;"></span>
+          </div>
+
+          <div class="grid g-5" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-lbl">NET RETURN</div><div id="bt-ret" class="kpi-val mono">--</div><div id="bt-oos-ret" class="kpi-sub mono">OOS: --</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">WIN RATE</div><div id="bt-wr" class="kpi-val mono">--</div><div id="bt-trades" class="kpi-sub mono">Trades: --</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">PROFIT FACTOR</div><div id="bt-pf" class="kpi-val mono gold">--</div><div id="bt-oos-pf" class="kpi-sub mono">OOS PF: --</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">EXPECTANCY</div><div id="bt-exp" class="kpi-val mono">--</div><div id="bt-sharpe" class="kpi-sub mono">Sharpe: --</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">MAX DRAWDOWN</div><div id="bt-dd" class="kpi-val mono neg">--</div><div id="bt-rr" class="kpi-sub mono">Avg R:R: --</div></div>
+          </div>
+
+          <div class="grid g-2" style="margin-bottom:12px;">
+            <div class="panel"><div class="panel-head"><span class="panel-title">PNL Performance Over Time ($)</span><span class="panel-sub">Net Equity Curve</span></div><div id="bt-eq-chart" class="subchart-box" style="height:240px;margin-top:0;"></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Drawdown Area Profile (%)</span><span class="panel-sub">Underwater Curve</span></div><div id="bt-dd-chart" class="subchart-box" style="height:240px;margin-top:0;"></div></div>
+          </div>
+
+          <div class="grid g-2">
+            <div class="panel"><div class="panel-head"><span class="panel-title">Active Algorithmic Strategies Comparison</span><span class="panel-sub">Same Cost Model</span></div><div class="table-wrap"><table><thead><tr><th>Strategy</th><th>Trades</th><th>Win %</th><th>PF</th><th>OOS PF</th><th>Expectancy</th><th>Max DD</th></tr></thead><tbody id="bt-cmp-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Simulated Trade Ledger (IS / OOS)</span><span class="panel-sub">Next-Bar Open</span></div><div class="table-wrap" style="max-height:240px;overflow-y:auto;"><table><thead><tr><th>Seg</th><th>Side</th><th>Entry</th><th>Exit</th><th>Lots</th><th>Net P&amp;L</th><th>Reason</th></tr></thead><tbody id="bt-ledger-body"></tbody></table></div></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 11: ADVANCED QUANT LAB (STOCHASTIC / HFT / HMM-EVT) ==================== -->
+        <section id="tab-t11" class="tab-panel">
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card">
+              <div class="kpi-lbl">ROUGH VOLATILITY (HURST H)</div>
+              <div id="ql-hurst" class="kpi-val mono gold">--</div>
+              <div id="ql-hurst-sub" class="kpi-sub">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">VPIN ORDER-FLOW TOXICITY</div>
+              <div id="ql-vpin" class="kpi-val mono">--</div>
+              <div id="ql-vpin-sub" class="kpi-sub">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">HMM LATENT REGIME</div>
+              <div id="ql-hmm" class="kpi-val gold" style="font-size:15px;">--</div>
+              <div id="ql-kalman-sub" class="kpi-sub mono">Kalman FV: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">EVT 99% VAR / CVAR (GPD)</div>
+              <div id="ql-evt" class="kpi-val mono neg">--</div>
+              <div id="ql-evt-sub" class="kpi-sub mono">Tail Index ξ: --</div>
+            </div>
+          </div>
+
+          <div class="grid g-2" style="margin-bottom:12px;">
+            <!-- PILLAR 1: AAD OPTION PRICER & ROUGH VOL -->
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">1. Stochastic Pricing: Reverse-Mode AAD &amp; Rough Vol</span>
+                <span class="badge b-gold">1-PASS AAD GREEKS</span>
+              </div>
+              <div class="grid g-3" style="margin-bottom:10px;">
+                <div class="field"><label>Strike ($)</label><input id="ql-strike" type="number" step="5" placeholder="Auto ATM" /></div>
+                <div class="field"><label>Tenor (Days)</label><input id="ql-tenor" type="number" value="30" /></div>
+                <div class="field"><label>Almgren Lots</label><input id="ql-lots" type="number" step="1" value="10" /></div>
+              </div>
+              <button id="btn-run-quant" class="btn btn-crimson btn-sm" style="margin-bottom:10px;">RECOMPUTE AAD &amp; EXECUTION</button>
+              <div class="table-wrap" style="margin-bottom:10px;">
+                <table>
+                  <thead><tr><th>Type</th><th>Price ($)</th><th>Delta</th><th>Gamma</th><th>Vega (1%)</th><th>Theta (/d)</th><th>Rho</th></tr></thead>
+                  <tbody id="ql-aad-body"></tbody>
+                </table>
+              </div>
+              <div class="panel-sub" style="margin-bottom:4px;text-transform:uppercase;">Markovian Lifting (3-Factor OU Kernel) &amp; Depth-2 Path Signature</div>
+              <div id="ql-stoch-extra" class="mono" style="font-size:11px;color:var(--text-2);"></div>
+            </div>
+
+            <!-- PILLAR 2: HFT MICROSTRUCTURE & ALMGREN-CHRISS -->
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">2. HFT Microstructure &amp; Almgren-Chriss Execution</span>
+                <span id="ql-hawkes-badge" class="badge b-dim">--</span>
+              </div>
+              <div id="ql-hft-metrics" class="grid g-2" style="margin-bottom:10px;"></div>
+              <div class="panel-sub" style="margin-bottom:4px;text-transform:uppercase;">Almgren-Chriss Optimal Liquidation Schedule</div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Slice</th><th>Time (min)</th><th>Trade (Lots)</th><th>Remaining</th><th>% Order</th></tr></thead>
+                  <tbody id="ql-ac-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- PILLAR 3: HMM REGIMES, FRACTIONAL DIFF & EVT -->
+          <div class="grid g-2">
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">3. 3-State Gaussian HMM Regime Probabilities</span><span class="badge b-gold">LATENT STATES</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Latent State</th><th>Probability</th><th>Mean Ret (bps)</th><th>Vol (bps)</th></tr></thead>
+                  <tbody id="ql-hmm-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><span class="panel-title">Fractional Differentiation (FracDiff) &amp; EVT Tail Risk</span><span class="badge b-neg">EXTREME VALUE GPD</span></div>
+              <div id="ql-ml-extra" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 10: AI COPILOT ==================== -->
+        <section id="tab-t10" class="tab-panel">
+          <div class="grid g-main-side">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">QuantShelby GOLD — Unified AI Copilot Brain</span>
+                <span id="cop-provider-badge" class="badge b-gold">FULL TERMINAL CONTEXT</span>
+              </div>
+              <div id="cop-chat-log" class="chat-log">
+                <div class="chat-msg ai">
+                  <div class="chat-meta">QuantShelby GOLD Copilot • Connected to All Terminal Modules</div>
+                  Ready. I read live verified XAUUSD quotes, charts, AI regime &amp; signals, technicals, macro/DXY/FRED yields, SMC liquidity, Advanced Quant Lab (Rough Vol, AAD Greeks, VPIN, Hawkes, HMM, EVT), and your paper account. Ask anything or attach a chart screenshot.
+                </div>
+              </div>
+              <div class="btn-group" style="margin-bottom:8px;">
+                <button class="btn btn-sm cop-quick" data-q="Evaluate the current XAUUSD trade setup, invalidation level, and risk/reward.">Evaluate Setup</button>
+                <button class="btn btn-sm cop-quick" data-q="Explain the Rough Volatility Hurst H, VPIN toxicity, HMM state, and EVT 99% CVaR.">Quant Lab Brief</button>
+                <button class="btn btn-sm cop-quick" data-q="Summarize the active Smart Money order blocks, FVGs, and liquidity sweeps.">SMC Liquidity</button>
+                <button class="btn btn-sm cop-quick" data-q="How are DXY, US 10Y yields, and current news affecting Gold right now?">Macro &amp; Fed</button>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input id="cop-input" type="text" placeholder="Ask Copilot about live XAUUSD structure, AAD Greeks, HMM regimes, setups, or paper risk..." style="flex:1;padding:9px 11px;background:#0d0e11;border:1px solid var(--border-strong);border-radius:5px;color:var(--text);" />
+                <label class="btn btn-sm" style="cursor:pointer;">Attach Image<input id="cop-file" type="file" accept="image/*" style="display:none;" /></label>
+                <button id="btn-cop-send" class="btn btn-crimson">SEND</button>
+              </div>
+              <div id="cop-file-status" class="panel-sub" style="margin-top:6px;"></div>
+            </div>
+
+            <div class="panel" style="align-self:start;">
+              <div class="panel-head"><span class="panel-title">Live Terminal Context Inspector</span><span class="badge b-pos">SYNCED</span></div>
+              <p class="panel-sub" style="margin-bottom:10px;">Verified live telemetry fed into the AI Copilot:</p>
+              <div id="cop-context-box" class="mono" style="font-size:11px;display:flex;flex-direction:column;gap:7px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 12: VOLUME ORDERFLOW & BOOKMAP ==================== -->
+        <section id="tab-t12" class="tab-panel">
+          <div id="bm-notice" class="notice-box" style="margin-bottom:12px;">
+            <strong>Real L2 Depth &amp; Tick Aggressor Engine:</strong> Streams live PAXGUSDT L2 order book depth + true buyer/seller aggressor trades (spot-basis aligned to XAUUSD Spot) with rolling Bookmap liquidity heatmap, institutional DOM ladder, Volume Profile (POC/VAH/VAL), and 3x+ Footprint Imbalances. Never fabricates L2 depth.
+          </div>
+
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card">
+              <div class="kpi-lbl">ORDER BOOK IMBALANCE (OBI)</div>
+              <div id="bm-obi" class="kpi-val mono gold">--</div>
+              <div class="prog-track"><div id="bm-obi-bar" class="prog-fill" style="width:50%;"></div></div>
+              <div id="bm-obi-sub" class="kpi-sub">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">TAPE NET DELTA / RATIO</div>
+              <div id="bm-delta" class="kpi-val mono">--</div>
+              <div id="bm-delta-sub" class="kpi-sub mono">Buy -- / Sell --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">VOLUME PROFILE (POC / VA)</div>
+              <div id="bm-poc" class="kpi-val mono gold">--</div>
+              <div id="bm-va-sub" class="kpi-sub mono">VAH -- | VAL --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">INSTITUTIONAL LIQUIDITY WALLS</div>
+              <div id="bm-walls" class="kpi-val mono" style="font-size:14px;">--</div>
+              <div id="bm-venue-sub" class="kpi-sub">Venue: --</div>
+            </div>
+          </div>
+
+          <div class="grid g-main-side" style="margin-bottom:12px;">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">XAUUSD Bookmap Liquidity Heatmap &amp; Trade Bubbles</span>
+                <div class="btn-group">
+                  <select id="bm-bucket" class="btn btn-sm" style="background:var(--panel-elev);color:var(--gold-bright);">
+                    <option value="0.5">$0.50 Bucket</option>
+                    <option value="1.0" selected>$1.00 Bucket</option>
+                    <option value="2.0">$2.00 Bucket</option>
+                    <option value="5.0">$5.00 Bucket</option>
+                  </select>
+                  <button id="btn-bm-live" class="btn btn-sm btn-buy">LIVE 2s: ON</button>
+                  <button id="btn-bm-sync" class="btn btn-sm btn-gold">SYNC L2</button>
+                </div>
+              </div>
+              <div class="bm-legend" style="margin-bottom:8px;">
+                <span><span class="bm-swatch" style="background:#3d2f16;"></span>Low Depth</span>
+                <span><span class="bm-swatch" style="background:#b88a32;"></span>Medium Liquidity</span>
+                <span><span class="bm-swatch" style="background:#fae29c;"></span>Heavy Wall</span>
+                <span><span class="bm-swatch" style="background:#2ec282;border-radius:50%;"></span>Market Buy Bubble</span>
+                <span><span class="bm-swatch" style="background:#d94c48;border-radius:50%;"></span>Market Sell Bubble</span>
+                <span id="bm-basis-badge" class="badge b-dim" style="margin-left:auto;">BASIS: --</span>
+              </div>
+              <div class="bm-canvas-wrap">
+                <div id="bm-hover-hud" class="bm-hover-hud">Hover Bookmap for exact $ level &amp; resting liquidity</div>
+                <canvas id="bm-canvas"></canvas>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+                <span class="panel-sub">CUMULATIVE VOLUME DELTA (CVD) &amp; BAR DELTA OSCILLATOR</span>
+                <div id="bm-stacks-strip" class="btn-group"></div>
+              </div>
+              <div class="bm-cvd-wrap">
+                <canvas id="bm-cvd-canvas"></canvas>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Institutional DOM Ladder (L2)</span>
+                <span id="bm-dom-status" class="badge b-gold">--</span>
+              </div>
+              <div style="display:grid;grid-template-columns:74px 66px 66px;justify-content:space-between;font-size:9.5px;color:var(--text-3);padding:0 6px 4px;text-transform:uppercase;">
+                <span>Price ($)</span><span>Size (oz)</span><span>Cum (oz)</span>
+              </div>
+              <div id="bm-dom-offers" style="max-height:170px;overflow-y:auto;"></div>
+              <div id="bm-dom-mid" class="dom-spread-bar">MID: -- | SPREAD: --</div>
+              <div id="bm-dom-bids" style="max-height:170px;overflow-y:auto;"></div>
+            </div>
+          </div>
+
+          <div class="grid g-2">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Volume-at-Price Footprint &amp; 3x+ Imbalances</span>
+                <span class="panel-sub">CME 70% Value Area + Delta</span>
+              </div>
+              <div class="table-wrap" style="max-height:270px;overflow-y:auto;">
+                <table>
+                  <thead><tr><th>Price ($)</th><th>Bid/Sell Vol</th><th>Buy Vol</th><th>Net Delta</th><th>Signal / Zone</th></tr></thead>
+                  <tbody id="bm-fp-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Live Institutional Aggressor Tape</span>
+                <div class="btn-group"><button id="btn-bm-whales" class="btn btn-sm">WHALES ONLY</button><span id="bm-tape-count" class="panel-sub">-- prints</span></div>
+              </div>
+              <div class="table-wrap" style="max-height:270px;overflow-y:auto;">
+                <table>
+                  <thead><tr><th>UTC</th><th>Side</th><th>Price ($)</th><th>Size (oz)</th><th>Notional ($)</th></tr></thead>
+                  <tbody id="bm-tape-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="panel" style="margin-top:12px;">
+            <div class="panel-head">
+              <span class="panel-title">Institutional Liquidity Shifts &amp; Spoof Monitor (L2 Wall Additions / Pulls)</span>
+              <span class="panel-sub">Click any DOM price row above to prefill Limit Entry in Tab 01</span>
+            </div>
+            <div class="table-wrap" style="max-height:170px;overflow-y:auto;">
+              <table>
+                <thead><tr><th>UTC</th><th>Event</th><th>Price ($)</th><th>Prev (oz)</th><th>Current (oz)</th><th>Delta (oz)</th></tr></thead>
+                <tbody id="bm-shifts-body"><tr><td colspan="6" class="muted">Monitoring consecutive L2 depth snapshots for wall additions &amp; pulls...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 13: DEV & FEED TELEMETRY ==================== -->
+        <section id="tab-t13" class="tab-panel">
+          <div class="grid g-4" style="margin-bottom:12px;">
+            <div class="kpi-card">
+              <div class="kpi-lbl">CONSENSUS SPOT MID</div>
+              <div id="dev-consensus" class="kpi-val mono gold">--</div>
+              <div id="dev-online-cnt" class="kpi-sub">-- venues online</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">EXNESS MT5 BRIDGE</div>
+              <div id="dev-mt5-state" class="kpi-val" style="font-size:15px;">--</div>
+              <div id="dev-mt5-sub" class="kpi-sub mono">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">IN-MEMORY CACHE</div>
+              <div id="dev-cache-cnt" class="kpi-val mono">--</div>
+              <div class="kpi-sub">Active TTL cache keys</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-lbl">SERVER UPTIME</div>
+              <div id="dev-uptime" class="kpi-val mono">--</div>
+              <div class="kpi-sub">FastAPI + WebSocket Engine</div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-head">
+              <span class="panel-title">Multi-Venue XAUUSD Data Accuracy &amp; Latency Audit Matrix</span>
+              <div class="btn-group">
+                <button id="btn-dev-probe" class="btn btn-sm btn-gold">PROBE ALL VENUES</button>
+                <button id="btn-dev-mt5" class="btn btn-sm btn-buy">RECONNECT EXNESS MT5</button>
+                <button id="btn-dev-cache" class="btn btn-sm btn-crimson">CLEAR CACHES</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Venue</th><th>Status</th><th>Bid ($)</th><th>Ask ($)</th><th>Mid ($)</th><th>Spread</th><th>Basis vs Median</th><th>Latency</th><th>Notes</th></tr></thead>
+                <tbody id="dev-venues-body"><tr><td colspan="9" class="muted">Click "PROBE ALL VENUES" to run live cross-venue accuracy audit.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid g-2">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Interactive Backend API Tester</span>
+                <span id="dev-api-meta" class="badge b-dim">READY</span>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:10px;">
+                <select id="dev-api-endpoint" class="btn btn-sm" style="flex:1;background:#0d0f12;color:var(--gold-bright);text-align:left;">
+                  <option value="/api/health">GET /api/health</option>
+                  <option value="/api/quote">GET /api/quote</option>
+                  <option value="/api/candles?timeframe=H1&limit=20">GET /api/candles?timeframe=H1&amp;limit=20</option>
+                  <option value="/api/orderflow?timeframe=H1&bucket=1.0">GET /api/orderflow?timeframe=H1&amp;bucket=1.0</option>
+                  <option value="/api/quant?timeframe=H1">GET /api/quant?timeframe=H1</option>
+                  <option value="/api/dev/telemetry">GET /api/dev/telemetry</option>
+                  <option value="/api/journal">GET /api/journal</option>
+                </select>
+                <button id="btn-dev-run-api" class="btn btn-sm btn-crimson">RUN REQUEST</button>
+              </div>
+              <pre id="dev-api-out" class="json-console">{ "ready": true, "hint": "Select an endpoint and click RUN REQUEST to inspect raw verified JSON." }</pre>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Exness MT5 &amp; Server Diagnostics</span>
+                <span class="badge b-gold">KEYS SERVER-ONLY</span>
+              </div>
+              <div id="dev-diag-box" class="json-console" style="height:316px;">Loading server diagnostics...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 14: TRADE JOURNAL & ANALYTICS ==================== -->
+        <section id="tab-t14" class="tab-panel">
+          <div class="grid g-5" style="margin-bottom:12px;">
+            <div class="kpi-card"><div class="kpi-lbl">NET REALIZED P&amp;L</div><div id="jr-net-pnl" class="kpi-val mono gold">$0.00</div><div id="jr-closed-cnt" class="kpi-sub">0 closed trades</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">WIN RATE</div><div id="jr-wr" class="kpi-val mono">0.0%</div><div id="jr-pf" class="kpi-sub mono">Profit Factor: 0.00</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">EXPECTANCY / TRADE</div><div id="jr-exp" class="kpi-val mono">$0.00</div><div id="jr-avg-wl" class="kpi-sub mono">Avg W/L: $0 / $0</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">BEST / WORST TRADE</div><div id="jr-bw" class="kpi-val mono" style="font-size:15px;">$0 / $0</div><div class="kpi-sub">Single-trade extremes</div></div>
+            <div class="kpi-card"><div class="kpi-lbl">LONG VS SHORT EDGE</div><div id="jr-ls" class="kpi-val mono" style="font-size:14px;">L: $0 | S: $0</div><div id="jr-ls-cnt" class="kpi-sub mono">0 Long / 0 Short</div></div>
+          </div>
+
+          <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-head">
+              <span class="panel-title">Paper Account Equity Curve (Closed Trades)</span>
+              <div class="btn-group">
+                <button id="btn-jr-sync" class="btn btn-sm btn-gold">REFRESH JOURNAL</button>
+                <button id="btn-jr-csv" class="btn btn-sm btn-buy">EXPORT CSV</button>
+                <button id="btn-jr-reset" class="btn btn-sm btn-crimson">RESET PAPER LEDGER</button>
+              </div>
+            </div>
+            <div style="width:100%;height:210px;background:#090a0d;border:1px solid var(--border-strong);border-radius:6px;overflow:hidden;">
+              <canvas id="jr-eq-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <span class="panel-title">Closed XAUUSD Trade Ledger &amp; Execution Rationale</span>
+              <span class="panel-sub">Persistent Paper Journal</span>
+            </div>
+            <div class="table-wrap" style="max-height:300px;overflow-y:auto;">
+              <table>
+                <thead><tr><th>ID</th><th>Side</th><th>Lots</th><th>Entry ($)</th><th>Exit ($)</th><th>Realized P&amp;L</th><th>Opened (UTC)</th><th>Rationale / Note</th></tr></thead>
+                <tbody id="jr-trades-body"><tr><td colspan="8" class="muted">No closed paper trades yet. Execute and close trades in Tab 01 to populate analytics.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ORDER CONFIRMATION MODAL -->
+  <div id="confirm-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="panel-head"><span class="panel-title">Confirm XAUUSD Order</span><span class="badge b-gold">SAFETY CHECK</span></div>
+      <div id="confirm-details" style="margin-bottom:14px;line-height:1.6;"></div>
+      <div class="btn-group" style="justify-content:flex-end;">
+        <button id="btn-confirm-cancel" class="btn">Cancel</button>
+        <button id="btn-confirm-submit" class="btn btn-crimson">Confirm &amp; Execute</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settings-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="panel-head"><span class="panel-title">Terminal Settings &amp; Provider Status</span><span class="panel-sub">Keys stay on server</span></div>
+      <div class="form-grid" style="margin-bottom:12px;">
+        <div class="field"><label>Default Timeframe</label><select id="set-tf"><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></div>
+        <div class="field"><label>Max Position (Lots)</label><input id="set-max-lots" type="number" step="0.5" value="5.0" /></div>
+        <div class="field"><label>Daily Loss Limit (%)</label><input id="set-dll" type="number" step="0.5" value="3.0" /></div>
+        <div class="field"><label>Stale Feed Alert (s)</label><input id="set-stale" type="number" value="30" /></div>
+      </div>
+      <div id="set-providers-box" class="notice-box" style="margin-bottom:12px;font-size:11px;"></div>
+      <div class="btn-group" style="justify-content:flex-end;">
+        <button id="btn-set-close" class="btn">Close</button>
+        <button id="btn-set-save" class="btn btn-gold">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-wrap" class="toast-wrap"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

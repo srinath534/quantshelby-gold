@@ -1,0 +1,11 @@
+{
+  "default_timeframe": "H1",
+  "account_balance": 100000.0,
+  "risk_pct": 1.0,
+  "daily_loss_limit_pct": 3.0,
+  "max_drawdown_limit_pct": 10.0,
+  "max_position_lots": 5.0,
+  "stale_threshold_sec": 30,
+  "kill_switch_active": false,
+  "broker_execution_enabled": false
+}
