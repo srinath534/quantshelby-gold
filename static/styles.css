@@ -1119,3 +1119,21 @@ tbody tr:hover td { background: rgba(201, 164, 106, 0.06); }
   .ticker-meta { display: none; }
   .topbar-center .cmd-search { display: none; }
 }
+
+/* ================= DESKTOP FLUID FIT (961px - 1920px+) ================= */
+@media (min-width: 961px) and (max-width: 1360px) {
+  .main-wrap { padding: 8px 10px 20px; }
+  .g-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g-main-side { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); }
+  .g-side-main { grid-template-columns: minmax(250px, 1fr) minmax(0, 1.7fr); }
+  .kpi-val { font-size: 14.5px; }
+}
+@media (min-width: 1361px) and (max-width: 1599px) {
+  .g-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .g-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .g-main-side { grid-template-columns: minmax(0, 1.95fr) minmax(280px, 1fr); }
+}
+@media (min-width: 1600px) {
+  .main-wrap { max-width: 100%; padding: 10px 14px 24px; }
+}
