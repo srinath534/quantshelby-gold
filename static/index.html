@@ -6,84 +6,100 @@
   <title>QuantShelby GOLD — Institutional XAUUSD Quant & AI Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- LEFT HERITAGE SIDEBAR -->
-    <aside class="sidebar">
-      <div>
-        <div class="shelby-crest">
-          <div class="shelby-wordmark">QUANTSHELBY</div>
-          <div class="shelby-gold-sub">GOLD</div>
-          <div class="shelby-emblem">S</div>
-          <div class="shelby-est">EST. 1919 • BY ORDER OF SHELBY CO. LTD.</div>
+  <div class="terminal-root">
+    <!-- FIXED TOP INSTITUTIONAL HEADER BAR (BIRMINGHAM 1919) -->
+    <header class="topbar">
+      <div class="top-brand">
+        <svg class="brand-logo" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="25" height="25" rx="1.5" stroke="#C9A46A" stroke-width="1.5" fill="#131210"/>
+          <path d="M7 19L12 10L16.5 15.5L21 8.5" stroke="#E3C48E" stroke-width="1.8" stroke-linecap="square"/>
+          <rect x="18.5" y="18" width="3.5" height="3.5" fill="#C9A46A"/>
+        </svg>
+        <div class="brand-wordmark">QUANTSHELBY</div>
+        <svg class="brand-cap" viewBox="0 0 32 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M4 15C5 8.5 11.5 5 18.5 5.5C24.5 6 28 9.5 28.5 14L20 15.5L4 15Z" fill="#2A241C" stroke="#C9A46A" stroke-width="1.2"/>
+          <path d="M4 15L29 14.5C27 17 21 18 14 17.5C9 17.2 5.5 16.5 4 15Z" fill="#C9A46A"/>
+        </svg>
+        <div class="brand-est">EST. 1919<br/>SHELBY CO. LTD.</div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="session-strip">
+          <div class="session-cities">
+            BIRMINGHAM &bull; LONDON
+            <span>XAUUSD LIVE DESK</span>
+          </div>
         </div>
-
-        <nav class="side-nav" role="tablist">
-          <button class="side-btn tab-btn active" data-tab="t1"><span class="side-num">01</span><span>Gold Terminal</span></button>
-          <button class="side-btn tab-btn" data-tab="t2"><span class="side-num">02</span><span>Live Charts</span></button>
-          <button class="side-btn tab-btn" data-tab="t3"><span class="side-num">03</span><span>AI Market Intel</span></button>
-          <button class="side-btn tab-btn" data-tab="t4"><span class="side-num">04</span><span>AI Trade Signals</span></button>
-          <button class="side-btn tab-btn" data-tab="t5"><span class="side-num">05</span><span>Technical Analysis</span></button>
-          <button class="side-btn tab-btn" data-tab="t6"><span class="side-num">06</span><span>Macro &amp; News</span></button>
-          <button class="side-btn tab-btn" data-tab="t7"><span class="side-num">07</span><span>Smart Money / SMC</span></button>
-          <button class="side-btn tab-btn" data-tab="t8"><span class="side-num">08</span><span>Risk Management</span></button>
-          <button class="side-btn tab-btn" data-tab="t9"><span class="side-num">09</span><span>Strategy Lab</span></button>
-          <button class="side-btn tab-btn" data-tab="t11"><span class="side-num">10</span><span>Quant Lab (AAD/HFT)</span></button>
-          <button class="side-btn tab-btn" data-tab="t10"><span class="side-num">11</span><span>AI Copilot Brain</span></button>
-          <button class="side-btn tab-btn" data-tab="t12"><span class="side-num">12</span><span>Orderflow &amp; Bookmap</span></button>
-          <button class="side-btn tab-btn" data-tab="t13"><span class="side-num">13</span><span>Dev &amp; Feed Telemetry</span></button>
-          <button class="side-btn tab-btn" data-tab="t14"><span class="side-num">14</span><span>Trade Journal</span></button>
-        </nav>
-      </div>
-
-      <div class="side-footer">
-        <strong>XAUUSD DESK • PAPER MODE</strong>
-        Keys: 1–9, 0, C, B, D, J, / (Search)
-      </div>
-    </aside>
-
-    <!-- RIGHT WORKSPACE COLUMN -->
-    <div class="workspace-col">
-      <header class="topbar">
         <div class="ticker-strip">
           <span class="ticker-pair">XAUUSD</span>
           <span id="hdr-mid" class="ticker-price mono gold">--.--</span>
           <span id="hdr-chg" class="ticker-meta mono">--</span>
           <span class="ticker-meta mono">BID <strong id="hdr-bid">--</strong></span>
-          <span class="ticker-meta mono">ASK <strong id="hdr-ask">--</strong></span>
+          <span class="ticker-meta mono">OFFER <strong id="hdr-ask">--</strong></span>
           <span class="ticker-meta mono">SPR <strong id="hdr-spr">--</strong></span>
         </div>
-        <input id="cmd-search" class="cmd-search" type="text" placeholder="Search tab / cmd (press /)..." list="cmd-datalist" />
-        <datalist id="cmd-datalist">
-          <option value="01 Gold Terminal"></option>
-          <option value="02 Live Charts"></option>
-          <option value="03 AI Market Intel"></option>
-          <option value="04 AI Trade Signals"></option>
-          <option value="05 Technical Analysis"></option>
-          <option value="06 Macro &amp; News"></option>
-          <option value="07 Smart Money SMC"></option>
-          <option value="08 Position Sizing"></option>
-          <option value="09 Strategy Lab Backtest"></option>
-          <option value="10 Quant Lab AAD HFT"></option>
-          <option value="11 AI Copilot Brain"></option>
-          <option value="12 Orderflow Bookmap"></option>
-          <option value="13 Dev Feed Telemetry Exness"></option>
-          <option value="14 Trade Journal Analytics"></option>
-        </datalist>
+        <input id="cmd-search" class="cmd-search" type="text" placeholder="Search tab / cmd (/)..." list="cmd-datalist" />
+      </div>
+      <datalist id="cmd-datalist">
+        <option value="01 TERM"></option>
+        <option value="02 CHARTS"></option>
+        <option value="03 INTEL"></option>
+        <option value="04 SIGNALS"></option>
+        <option value="05 TECH"></option>
+        <option value="06 MACRO"></option>
+        <option value="07 SMC"></option>
+        <option value="08 RISK"></option>
+        <option value="09 BACKTEST"></option>
+        <option value="10 QUANT"></option>
+        <option value="11 AI LAB"></option>
+        <option value="12 BOOKMAP"></option>
+        <option value="13 DEV FEED"></option>
+        <option value="14 JOURNAL"></option>
+      </datalist>
 
-        <div class="topbar-right">
-          <div id="feed-pill" class="net-pill"><span class="dot"></span><span id="feed-status-txt">CONNECTING (GOLD NETWORK)</span></div>
-          <div id="utc-clock" class="net-pill mono">--:--:-- UTC</div>
-          <button id="btn-kill-switch" class="btn btn-sm btn-kill">KILL SWITCH</button>
-          <button id="btn-refresh" class="btn btn-sm btn-gold">SYNC ALL</button>
-          <button id="btn-open-settings" class="btn btn-sm">SETTINGS</button>
+      <div class="topbar-right">
+        <div id="feed-pill" class="net-pill"><span class="dot"></span><span id="feed-status-txt">CONNECTING</span></div>
+        <div id="utc-clock" class="net-pill mono">--:--:-- UTC</div>
+        <button id="btn-kill-switch" class="btn btn-sm btn-kill">KILL</button>
+        <button id="btn-refresh" class="btn btn-sm">SYNC</button>
+        <button id="btn-toggle-dock" class="btn btn-sm btn-gold">AI LAB</button>
+        <button id="btn-open-settings" class="btn btn-sm">SETTINGS</button>
+      </div>
+    </header>
+
+    <div class="app-shell">
+      <!-- COMPACT LEFT VERTICAL ICON SIDEBAR -->
+      <aside class="sidebar">
+        <nav class="side-nav" role="tablist">
+          <button class="side-btn tab-btn active" data-tab="t1" title="01 Gold Terminal"><span class="side-num">[1]</span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M8 20h8M12 18v2"/></svg><span>TERM</span></button>
+          <button class="side-btn tab-btn" data-tab="t2" title="02 Live Charts"><span class="side-num">[2]</span><svg viewBox="0 0 24 24"><path d="M4 19h16M7 15v-5M12 16V7M17 14v-4"/></svg><span>CHARTS</span></button>
+          <button class="side-btn tab-btn" data-tab="t3" title="03 AI Market Intel"><span class="side-num">[3]</span><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg><span>INTEL</span></button>
+          <button class="side-btn tab-btn" data-tab="t4" title="04 Integrated Signals &amp; ML"><span class="side-num">[4]</span><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 3 7-8"/><path d="M16 7h4v4"/></svg><span>SIGNALS</span></button>
+          <button class="side-btn tab-btn" data-tab="t5" title="05 Technical Analysis"><span class="side-num">[5]</span><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>TECH</span></button>
+          <button class="side-btn tab-btn" data-tab="t6" title="06 Macro &amp; News"><span class="side-num">[6]</span><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>MACRO</span></button>
+          <button class="side-btn tab-btn" data-tab="t7" title="07 Smart Money / SMC"><span class="side-num">[7]</span><svg viewBox="0 0 24 24"><path d="M4 18V8l5 4 5-6 6 5v7H4z"/></svg><span>SMC</span></button>
+          <button class="side-btn tab-btn" data-tab="t8" title="08 Position Sizing &amp; Guardrails"><span class="side-num">[8]</span><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"/></svg><span>RISK</span></button>
+          <button class="side-btn tab-btn" data-tab="t9" title="09 Strategy Backtest"><span class="side-num">[9]</span><svg viewBox="0 0 24 24"><path d="M5 19V5M5 19h14M8 15l4-5 3 2 4-6"/></svg><span>STRATEGY</span></button>
+          <button class="side-btn tab-btn" data-tab="t11" title="10 Quant Lab (AAD/HFT)"><span class="side-num">[10]</span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span>QUANT</span></button>
+          <button class="side-btn tab-btn" data-tab="t10" title="11 AI Copilot Brain"><span class="side-num">[11]</span><svg viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="12" rx="2"/><path d="M9 11h.01M15 11h.01M9 15h6"/></svg><span>AI LAB</span></button>
+          <button class="side-btn tab-btn" data-tab="t12" title="12 Orderflow &amp; Bookmap"><span class="side-num">[12]</span><svg viewBox="0 0 24 24"><path d="M4 6h10M4 10h16M4 14h12M4 18h8"/></svg><span>BOOKMAP</span></button>
+          <button class="side-btn tab-btn" data-tab="t13" title="13 Dev &amp; Feed Telemetry"><span class="side-num">[13]</span><svg viewBox="0 0 24 24"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M13 6l-2 12"/></svg><span>DEV</span></button>
+          <button class="side-btn tab-btn" data-tab="t14" title="14 Trade Journal"><span class="side-num">[14]</span><svg viewBox="0 0 24 24"><path d="M6 4h11a2 2 0 012 2v14H6a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M8 8h7M8 12h7"/></svg><span>JOURNAL</span></button>
+        </nav>
+
+        <div class="side-footer">
+          <strong>1919 DESK</strong>
+          1–9, 0, C, B, D, J
         </div>
-      </header>
+      </aside>
 
+      <!-- CENTER MULTI-PANEL WORKSPACE -->
+      <div class="workspace-col">
       <main class="main-wrap">
         <!-- ==================== TAB 01: GOLD TERMINAL ==================== -->
         <section id="tab-t1" class="tab-panel active">
@@ -214,6 +230,7 @@
                 <label class="btn btn-sm"><input type="checkbox" id="ind-vol" checked /> Volume</label>
                 <label class="btn btn-sm"><input type="checkbox" id="ind-smc" checked /> SMC OB/FVG</label>
                 <label class="btn btn-sm"><input type="checkbox" id="ind-fib" /> Auto-Fib</label>
+                <label class="btn btn-sm"><input type="checkbox" id="ind-pos" checked /> Positions/Alerts</label>
               </div>
             </div>
 
@@ -291,8 +308,33 @@
 
         <!-- ==================== TAB 04: AI TRADE SIGNALS ==================== -->
         <section id="tab-t4" class="tab-panel">
-          <div class="notice-box" style="margin-bottom:12px;">
-            <strong>Analytical Transparency:</strong> AI setups combine verified technical, SMC, and macro observations. Profits are never guaranteed; verify invalidation conditions and risk limits before acting.
+          <div class="panel" style="margin-bottom:10px;">
+            <div class="panel-head">
+              <span class="panel-title">Integrated Combinational Signal Fusion (Rule Engine + 5-Family Quant ML)</span>
+              <span id="t4-fus-align" class="badge b-gold">SYNCING...</span>
+            </div>
+            <div class="grid g-4">
+              <div class="kpi-card">
+                <div class="kpi-lbl">RULE ENGINE (TECH / SMC / MACRO)</div>
+                <div id="t4-fus-rule" class="kpi-val mono">--</div>
+                <div id="t4-fus-rule-sub" class="kpi-sub mono">Score: -- | Weight: --%</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-lbl">5-FAMILY QUANT ML ENSEMBLE</div>
+                <div id="t4-fus-ml" class="kpi-val mono">--</div>
+                <div id="t4-fus-ml-sub" class="kpi-sub mono">P(Up)/P(Dn): -- | Weight: --%</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-lbl">COMBINED INTEGRATED VERDICT</div>
+                <div id="t4-fus-final" class="kpi-val mono gold">--</div>
+                <div id="t4-fus-score" class="kpi-sub mono">Net Score: -- | Bull/Bear: --</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-lbl">RECOMMENDED EXECUTION SIZE</div>
+                <div id="t4-fus-size" class="kpi-val mono">--</div>
+                <div id="t4-fus-align-sub" class="kpi-sub">Conflict &amp; OOS Guardrail Active</div>
+              </div>
+            </div>
           </div>
           <div class="grid g-main-side">
             <div class="panel">
@@ -327,6 +369,46 @@
               <div id="t4-sources" class="panel-sub">Sources: --</div>
             </div>
           </div>
+          <div class="grid g-main-side" style="margin-top:12px;">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">5-Family Quant ML Ensemble (Purged Walk-Forward OOS)</span>
+                <span id="t4-ml-calib" class="badge b-gold">--</span>
+              </div>
+              <div id="t4-ml-method" class="panel-sub" style="margin-bottom:8px;">Triple-Barrier Labeling • Purged Walk-Forward Validation</div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Algorithm Family</th><th>P(Up) %</th><th>Vote</th><th>OOS Acc</th><th>Brier</th><th>Weight</th></tr></thead>
+                  <tbody id="t4-ml-body"><tr><td colspan="6" class="muted">Training 5-family quant ensemble on verified candles...</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Triple-Barrier Probabilities &amp; Feature Drivers</span>
+                <span id="t4-ml-agree" class="badge b-dim">--</span>
+              </div>
+              <div style="margin-bottom:10px;">
+                <div style="display:flex;justify-content:space-between;font-size:10.5px;" class="mono">
+                  <span class="pos">PROFIT (+1.5R): <strong id="t4-tb-up">--%</strong></span>
+                  <span class="gold">WAIT: <strong id="t4-tb-wait">--%</strong></span>
+                  <span class="neg">STOP (-1.0R): <strong id="t4-tb-dn">--%</strong></span>
+                </div>
+                <div class="tug-bar" style="height:12px;">
+                  <div id="t4-tb-bar-up" class="tug-bull" style="width:34%;"></div>
+                  <div id="t4-tb-bar-wait" style="width:32%;background:rgba(212,175,99,0.55);transition:width 0.35s ease;"></div>
+                  <div id="t4-tb-bar-dn" class="tug-bear" style="width:34%;"></div>
+                </div>
+              </div>
+              <div class="grid g-2" style="margin-bottom:10px;">
+                <div class="kpi-card" style="padding:8px 10px;"><div class="kpi-lbl">COST-ADJUSTED LONG EV</div><div id="t4-ev-long" class="kpi-val mono" style="font-size:15px;">--</div></div>
+                <div class="kpi-card" style="padding:8px 10px;"><div class="kpi-lbl">COST-ADJUSTED SHORT EV</div><div id="t4-ev-short" class="kpi-val mono" style="font-size:15px;">--</div></div>
+              </div>
+              <div class="panel-sub" style="text-transform:uppercase;margin-bottom:6px;">Top Stationary Feature Drivers (Live Z-Score)</div>
+              <div id="t4-ml-feats" style="display:flex;flex-direction:column;gap:5px;"></div>
+            </div>
+          </div>
         </section>
 
         <!-- ==================== TAB 05: TECHNICAL ANALYSIS ==================== -->
@@ -357,7 +439,7 @@
             <div class="kpi-card"><div class="kpi-lbl">AI NEWS SENTIMENT</div><div id="t6-sent" class="kpi-val">--</div><div id="t6-sent-sub" class="kpi-sub">--</div></div>
           </div>
           <div class="grid g-2">
-            <div class="panel"><div class="panel-head"><span class="panel-title">Macro Calendar (Fed / CPI / PCE / NFP)</span><span id="t6-macro-bias" class="badge b-gold">--</span></div><div id="t6-macro-factors" style="margin-bottom:10px;display:flex;flex-direction:column;gap:4px;"></div><div class="table-wrap"><table><thead><tr><th>Event</th><th>Impact</th><th>Schedule / Time</th><th>Gold Sensitivity</th></tr></thead><tbody id="t6-cal-body"></tbody></table></div></div>
+            <div class="panel"><div class="panel-head"><span class="panel-title">Macro Calendar (Fed / CPI / PCE / NFP)</span><div class="btn-group"><span id="t6-macro-bias" class="badge b-gold">--</span><button id="btn-t6-refresh" class="btn btn-sm btn-gold">REFRESH MACRO</button></div></div><div id="t6-macro-factors" style="margin-bottom:10px;display:flex;flex-direction:column;gap:4px;"></div><div class="table-wrap"><table><thead><tr><th>Event</th><th>Impact</th><th>Schedule / Time</th><th>Gold Sensitivity</th></tr></thead><tbody id="t6-cal-body"></tbody></table></div></div>
             <div class="panel"><div class="panel-head">
                 <span class="panel-title">Live Gold &amp; Fed News Feed</span>
                 <div class="btn-group">
@@ -632,6 +714,7 @@
                   </select>
                   <button id="btn-bm-live" class="btn btn-sm btn-buy">LIVE 2s: ON</button>
                   <button id="btn-bm-sync" class="btn btn-sm btn-gold">SYNC L2</button>
+                  <button id="btn-bm-snap" class="btn btn-sm">PNG</button>
                 </div>
               </div>
               <div class="bm-legend" style="margin-bottom:8px;">
@@ -640,7 +723,8 @@
                 <span><span class="bm-swatch" style="background:#fae29c;"></span>Heavy Wall</span>
                 <span><span class="bm-swatch" style="background:#2ec282;border-radius:50%;"></span>Market Buy Bubble</span>
                 <span><span class="bm-swatch" style="background:#d94c48;border-radius:50%;"></span>Market Sell Bubble</span>
-                <span id="bm-basis-badge" class="badge b-dim" style="margin-left:auto;">BASIS: --</span>
+                <span id="bm-abs-badge" class="badge b-gold" style="margin-left:auto;">FLOW ALIGNED</span>
+                <span id="bm-basis-badge" class="badge b-dim">BASIS: --</span>
               </div>
               <div class="bm-canvas-wrap">
                 <div id="bm-hover-hud" class="bm-hover-hud">Hover Bookmap for exact $ level &amp; resting liquidity</div>
@@ -734,6 +818,26 @@
             </div>
           </div>
 
+          
+          <div id="ex-connect-box" class="panel" style="margin-bottom:12px;">
+            <div class="panel-head">
+              <span class="panel-title">Simple 1-Click Exness MT5 Quick-Connect</span>
+              <span class="badge b-gold">SAVES TO LOCAL .ENV ONLY</span>
+            </div>
+            <div class="grid g-5" style="margin-bottom:10px;">
+              <div class="field"><label>Exness Symbol</label><select id="ex-sym"><option value="XAUUSD">XAUUSD</option><option value="XAUUSDm">XAUUSDm (Standard)</option><option value="XAUUSDc">XAUUSDc (Cent)</option><option value="XAUUSDz">XAUUSDz (Zero)</option></select></div>
+              <div class="field"><label>MT5 Login (Optional)</label><input id="ex-login" type="text" placeholder="Blank = Auto-Attach" /></div>
+              <div class="field"><label>MT5 Password (Optional)</label><input id="ex-pass" type="password" placeholder="Blank = Auto-Attach" /></div>
+              <div class="field"><label>Exness Server (Optional)</label><input id="ex-srv" type="text" placeholder="e.g. Exness-MT5Real8" /></div>
+              <div class="field"><label>MT5 Path (Optional)</label><input id="ex-path" type="text" placeholder="Auto-detect terminal64.exe" /></div>
+            </div>
+            <div class="btn-group">
+              <button id="btn-ex-auto" class="btn btn-sm btn-buy">1-CLICK AUTO-ATTACH (ZERO PASSWORD)</button>
+              <button id="btn-ex-creds" class="btn btn-sm btn-gold">CONNECT WITH CREDENTIALS</button>
+              <span class="panel-sub" style="margin-left:8px;">Tip: Log into Exness MT5 desktop with Algo Trading green, then click 1-Click Auto-Attach.</span>
+            </div>
+          </div>
+
           <div class="panel" style="margin-bottom:12px;">
             <div class="panel-head">
               <span class="panel-title">Multi-Venue XAUUSD Data Accuracy &amp; Latency Audit Matrix</span>
@@ -819,6 +923,37 @@
           </div>
         </section>
       </main>
+      </div>
+
+      <!-- RIGHT COLLAPSIBLE "AI LAB" RESEARCH PANEL -->
+      <aside id="right-ai-dock" class="ai-dock" aria-label="AI Lab Research Panel">
+        <div class="ai-dock-head">
+          <span class="ai-dock-title">&ldquo;AI LAB&rdquo; Research Panel</span>
+          <button id="btn-dock-close" class="btn btn-sm" title="Collapse AI Lab Panel">&#10005;</button>
+        </div>
+        <div class="ai-dock-diag">
+          <div class="ai-dock-diag-row"><span class="gold">&gt; Terminal Diagnostics</span><span id="dock-diag-feed" class="pos">LIVE</span></div>
+          <div class="ai-dock-diag-row"><span class="gold">&gt; Integrated Signal</span><span id="dock-diag-sig" class="gold">--</span></div>
+          <div class="ai-dock-diag-row"><span class="gold">&gt; Quantitative Signals</span><span id="dock-diag-ml" class="dim">5-FAMILY ML</span></div>
+        </div>
+        <div id="dock-chat-log" class="ai-dock-log">
+          <div class="chat-msg ai">
+            <div class="chat-meta"># QuantShelby AI Lab • Live Console</div>
+            Connected to verified XAUUSD feed, Integrated Rule+ML Fusion Engine, SMC order blocks, and Bookmap L2 flow. Enter a research prompt below.
+          </div>
+        </div>
+        <div class="ai-dock-foot">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button class="btn btn-sm dock-quick" data-q="Summarize the integrated Rule+ML signal verdict, probability, and recommended size.">Fusion Audit</button>
+            <button class="btn btn-sm dock-quick" data-q="Analyze live Bookmap L2 walls, CVD, and nearest SMC order blocks.">Flow + SMC</button>
+            <button class="btn btn-sm dock-quick" data-q="Audit macro DXY/yield headwinds and risk parameters.">Macro Brief</button>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <input id="dock-input" type="text" placeholder="Prompt / Command..." style="flex:1;min-width:0;" />
+            <button id="btn-dock-send" class="btn btn-sm btn-gold">RUN</button>
+          </div>
+        </div>
+      </aside>
     </div>
   </div>
 

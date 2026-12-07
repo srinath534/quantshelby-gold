@@ -76,6 +76,7 @@
         btn.classList.add("active");
         $(`tab-${target}`).classList.add("active");
         if (target === "t2") setTimeout(() => { resizeCharts(); if (state.charts.main) state.charts.main.timeScale().fitContent(); }, 70);
+        if (target === "t6") syncFundamentals(false);
         if (target === "t9") setTimeout(resizeBtCharts, 60);
         if (target === "t12") { syncOrderflow(); startBookmapLoop(); } else { stopBookmapLoop(); }
         if (target === "t13") syncDevTelemetry();
@@ -316,21 +317,21 @@
     const wSub = Math.max(rsiEl.clientWidth || 0, 320);
 
     const baseOpts = {
-      layout: { background: { color: "#0d0e11" }, textColor: "#a39b8b", fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
-      grid: { vertLines: { color: "#211e18" }, horzLines: { color: "#211e18" } },
+      layout: { background: { color: "#0d0c0b" }, textColor: "#b5a992", fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
+      grid: { vertLines: { color: "#231e18" }, horzLines: { color: "#231e18" } },
       crosshair: { mode: 1 },
-      rightPriceScale: { borderColor: "#443b2c", scaleMargins: { top: 0.1, bottom: 0.2 } },
-      timeScale: { borderColor: "#443b2c", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+      rightPriceScale: { borderColor: "#3a3023", scaleMargins: { top: 0.1, bottom: 0.2 } },
+      timeScale: { borderColor: "#3a3023", timeVisible: true, secondsVisible: false, rightOffset: 6 },
     };
 
     state.charts.main = LightweightCharts.createChart(mainEl, { ...baseOpts, width: wMain, height: 460 });
     state.charts.candleSeries = state.charts.main.addCandlestickSeries({
-      upColor: "#d4af63", downColor: "#c9443e",
-      borderUpColor: "#f0ce84", borderDownColor: "#c9443e",
-      wickUpColor: "#d4af63", wickDownColor: "#c9443e",
+      upColor: "#d4a85f", downColor: "#b8443e",
+      borderUpColor: "#e3c48e", borderDownColor: "#c94a4a",
+      wickUpColor: "#d4a85f", wickDownColor: "#b8443e",
     });
     state.charts.areaSeries = state.charts.main.addAreaSeries({
-      lineColor: "#f0ce84", topColor: "rgba(212,175,99,0.34)", bottomColor: "rgba(212,175,99,0.02)",
+      lineColor: "#e3c48e", topColor: "rgba(201,164,106,0.32)", bottomColor: "rgba(201,164,106,0.02)",
       lineWidth: 2, visible: false,
     });
     state.charts.volSeries = state.charts.main.addHistogramSeries({
@@ -340,14 +341,14 @@
     });
 
     state.charts.rsi = LightweightCharts.createChart(rsiEl, { ...baseOpts, width: wSub, height: 150 });
-    state.charts.rsiSeries = state.charts.rsi.addLineSeries({ color: "#d4af63", lineWidth: 1.8 });
-    state.charts.rsiSeries.createPriceLine({ price: 70, color: "#d94c48", lineWidth: 1, lineStyle: 2, title: "OB 70" });
-    state.charts.rsiSeries.createPriceLine({ price: 30, color: "#2ec282", lineWidth: 1, lineStyle: 2, title: "OS 30" });
+    state.charts.rsiSeries = state.charts.rsi.addLineSeries({ color: "#c9a46a", lineWidth: 1.8 });
+    state.charts.rsiSeries.createPriceLine({ price: 70, color: "#c94a4a", lineWidth: 1, lineStyle: 2, title: "OB 70" });
+    state.charts.rsiSeries.createPriceLine({ price: 30, color: "#3dae72", lineWidth: 1, lineStyle: 2, title: "OS 30" });
 
     state.charts.macd = LightweightCharts.createChart(macdEl, { ...baseOpts, width: wSub, height: 150 });
-    state.charts.macdHist = state.charts.macd.addHistogramSeries({ color: "#2ec282" });
-    state.charts.macdLine = state.charts.macd.addLineSeries({ color: "#d4af63", lineWidth: 1.6 });
-    state.charts.macdSig = state.charts.macd.addLineSeries({ color: "#d94c48", lineWidth: 1.4 });
+    state.charts.macdHist = state.charts.macd.addHistogramSeries({ color: "#3dae72" });
+    state.charts.macdLine = state.charts.macd.addLineSeries({ color: "#e3c48e", lineWidth: 1.6 });
+    state.charts.macdSig = state.charts.macd.addLineSeries({ color: "#c94a4a", lineWidth: 1.4 });
 
     // Sync timeScale across main -> RSI & MACD
     state.charts.main.timeScale().subscribeVisibleLogicalRangeChange((range) => {
@@ -542,6 +543,18 @@
       });
     }
 
+    // Active Paper Positions & Armed Price Alerts Overlay
+    if ($("ind-pos")?.checked && state.workspace?.paper_account) {
+      (state.workspace.paper_account.positions || []).forEach((p) => {
+        addPriceLine({ price: p.entry_price, color: p.side === "BUY" ? "#2ec282" : "#d94c48", lineWidth: 2, lineStyle: 0, title: `${p.side} ${p.lots}L @ $${p.entry_price}` });
+        if (p.stop_loss) addPriceLine({ price: p.stop_loss, color: "#d94c48", lineWidth: 1, lineStyle: 2, title: `SL $${p.stop_loss}` });
+        if (p.take_profit) addPriceLine({ price: p.take_profit, color: "#2ec282", lineWidth: 1, lineStyle: 2, title: `TP $${p.take_profit}` });
+      });
+      (state.workspace.paper_account.alerts || []).filter((a) => !a.triggered).forEach((a) => {
+        addPriceLine({ price: a.price, color: "#e5b24c", lineWidth: 1, lineStyle: 3, title: `ALERT ${a.condition} $${a.price}` });
+      });
+    }
+
     // User-drawn Watch Levels & 2-Point Trendlines
     state.watchLevels.forEach((lv) => {
       addPriceLine({ price: lv.price, color: "#f0ce84", lineWidth: 1.6, lineStyle: 0, title: lv.label || "Watch" });
@@ -660,17 +673,63 @@
       return;
     }
     const s = sigData.primary_setup;
+    const fus = sigData.integrated_fusion || {};
     $("t4-tf").textContent = sigData.timeframe;
     const ab = $("t4-action-badge");
     ab.textContent = s.action;
     ab.className = `badge ${badgeClass(s.action)}`;
+
+    // Populate Integrated Combinational Signal Fusion Strip
+    const dirCls = (act) => act === "BUY" ? "pos" : (act === "SELL" ? "neg" : "gold");
+    $("t4-fus-rule").textContent = fus.rule_action || "--";
+    $("t4-fus-rule").className = `kpi-val mono ${dirCls(fus.rule_action)}`;
+    $("t4-fus-rule-sub").textContent = `Score: ${fus.rule_score >= 0 ? "+" : ""}${fus.rule_score ?? "--"} | Weight: ${fus.rule_weight_pct ?? "--"}%`;
+
+    $("t4-fus-ml").textContent = fus.ml_action || "--";
+    $("t4-fus-ml").className = `kpi-val mono ${dirCls(fus.ml_action)}`;
+    $("t4-fus-ml-sub").textContent = fus.ml_prob_up_pct != null
+      ? `Up ${fus.ml_prob_up_pct}% / Dn ${fus.ml_prob_down_pct}% | Wt: ${fus.ml_weight_pct}%`
+      : `Unavailable | Wt: 0%`;
+
+    $("t4-fus-final").textContent = fus.combined_action || s.action;
+    $("t4-fus-final").className = `kpi-val mono ${dirCls(fus.combined_action || s.action)}`;
+    $("t4-fus-score").textContent = `Net: ${fus.combined_score >= 0 ? "+" : ""}${fus.combined_score ?? "--"} | ${fus.combined_bull_pct ?? s.bull_score}% / ${fus.combined_bear_pct ?? s.bear_score}%`;
+
+    $("t4-fus-size").textContent = fus.size_label || s.size_label || "--";
+    $("t4-fus-size").className = `kpi-val mono ${fus.size_multiplier >= 1 ? "pos" : (fus.size_multiplier > 0 ? "gold" : "neg")}`;
+    const fa = $("t4-fus-align");
+    fa.textContent = fus.alignment_status || s.alignment_status || "--";
+    fa.className = `badge ${fus.hard_conflict ? "b-neg" : (s.action === "BUY" ? "b-pos" : (s.action === "SELL" ? "b-neg" : "b-gold"))}`;
+    $("t4-fus-align-sub").textContent = fus.hard_conflict
+      ? "Rule & ML oppose — stand aside"
+      : (fus.ml_oos_acc_pct != null ? `ML Purged OOS Acc: ${fus.ml_oos_acc_pct}%` : "Rule-only consensus");
+
     $("t4-entry").textContent = fmt(s.entry_price, 2, "$");
-    $("t4-zone").textContent = `Zone: ${fmt(s.entry_zone[0], 2, "$")} – ${fmt(s.entry_zone[1], 2, "$")}`;
-    $("t4-sl").textContent = fmt(s.stop_loss, 2, "$");
-    $("t4-tps").textContent = `${fmt(s.take_profit_1, 2)} / ${fmt(s.take_profit_2, 2)} / ${fmt(s.take_profit_3, 2)}`;
-    $("t4-rr").textContent = `R:R TP1 ${s.rr_tp1}R | TP2 ${s.rr_tp2}R`;
+    if (s.action === "WAIT") {
+      $("t4-zone").textContent = `No-Trade Band: ${fmt(s.entry_zone[0], 2, "$")} – ${fmt(s.entry_zone[1], 2, "$")}`;
+      $("t4-sl").textContent = "NO ACTIVE TRADE";
+      $("t4-sl").className = "kpi-val mono gold";
+      $("t4-tps").textContent = `BUY > ${fmt(s.buy_trigger || s.entry_zone[1], 2, "$")} | SELL < ${fmt(s.sell_trigger || s.entry_zone[0], 2, "$")}`;
+      $("t4-tps").className = "kpi-val mono gold";
+      $("t4-rr").textContent = "Breakout Triggers (Wait for Alignment)";
+    } else {
+      $("t4-zone").textContent = `Zone: ${fmt(s.entry_zone[0], 2, "$")} – ${fmt(s.entry_zone[1], 2, "$")}`;
+      $("t4-sl").textContent = fmt(s.stop_loss, 2, "$");
+      $("t4-sl").className = "kpi-val mono neg";
+      $("t4-tps").textContent = `${fmt(s.take_profit_1, 2)} / ${fmt(s.take_profit_2, 2)} / ${fmt(s.take_profit_3, 2)}`;
+      $("t4-tps").className = "kpi-val mono pos";
+      $("t4-rr").textContent = `R:R TP1 ${s.rr_tp1}R | TP2 ${s.rr_tp2}R`;
+    }
     $("t4-conf").textContent = `${s.confidence_pct}%`;
-    $("t4-scores").textContent = `Bull ${s.bull_score} / Bear ${s.bear_score}`;
+    $("t4-scores").textContent = `Combined ${s.bull_score}% Bull / ${s.bear_score}% Bear`;
+    if ($("dock-diag-sig")) {
+      $("dock-diag-sig").textContent = `${s.action} (${s.confidence_pct}%)`;
+      $("dock-diag-sig").className = dirCls(s.action);
+    }
+    if ($("dock-diag-ml") && fus.ml_action) {
+      $("dock-diag-ml").textContent = `${fus.ml_action} • ${fus.size_label || ""}`;
+      $("dock-diag-ml").className = dirCls(fus.ml_action);
+    }
     const totS = Math.max((s.bull_score || 0) + (s.bear_score || 0), 1);
     const bullPct = Math.round(((s.bull_score || 0) / totS) * 100);
     const bearPct = 100 - bullPct;
@@ -682,6 +741,56 @@
     $("t4-ts").textContent = sigData.timestamp_utc;
     $("t4-evidence").innerHTML = (s.evidence || []).map((e) => `<li>${e}</li>`).join("");
     $("t4-sources").textContent = `Sources: ${(s.data_sources || []).join(" • ")}`;
+
+    // 5-Family Quant ML Ensemble & Triple-Barrier Rendering
+    const ml = sigData.ml_ensemble;
+    if (ml && ml.available) {
+      const cal = $("t4-ml-calib");
+      cal.textContent = `${ml.calibration_status} (OOS ${ml.oos_accuracy_pct}%)`;
+      cal.className = `badge ${ml.calibration_tier === "HIGH" ? "b-pos" : (ml.calibration_tier === "MEDIUM" ? "b-gold" : "b-neg")}`;
+      $("t4-ml-method").textContent = ml.methodology || "";
+      $("t4-ml-agree").textContent = ml.agreement_summary || "--";
+
+      $("t4-ml-body").innerHTML = (ml.models || []).map((m) => `
+        <tr>
+          <td><strong>${m.name}</strong><div class="dim" style="font-size:10px;">${m.family}</div></td>
+          <td>
+            <div class="hmm-bar-wrap">
+              <span class="mono ${m.prob_up_pct >= 54 ? "pos" : (m.prob_up_pct <= 46 ? "neg" : "gold")}" style="min-width:42px;">${m.prob_up_pct}%</span>
+              <div class="hmm-bar-bg"><div class="hmm-bar-fg" style="width:${m.prob_up_pct}%;background:${m.prob_up_pct >= 54 ? "var(--pos)" : (m.prob_up_pct <= 46 ? "var(--neg)" : "var(--gold)")};"></div></div>
+            </div>
+          </td>
+          <td><span class="badge ${badgeClass(m.vote)}">${m.vote}</span></td>
+          <td class="mono">${m.oos_accuracy_pct}%</td>
+          <td class="mono ${m.oos_brier < 0.25 ? "pos" : "neg"}">${m.oos_brier}</td>
+          <td class="mono gold">${m.weight_pct}%</td>
+        </tr>
+      `).join("");
+
+      const tb = ml.triple_barrier_probs || {};
+      $("t4-tb-up").textContent = `${tb.upper_profit_pct ?? "--"}%`;
+      $("t4-tb-wait").textContent = `${tb.time_barrier_pct ?? "--"}%`;
+      $("t4-tb-dn").textContent = `${tb.lower_stop_pct ?? "--"}%`;
+      $("t4-tb-bar-up").style.width = `${tb.upper_profit_pct || 33}%`;
+      $("t4-tb-bar-wait").style.width = `${tb.time_barrier_pct || 34}%`;
+      $("t4-tb-bar-dn").style.width = `${tb.lower_stop_pct || 33}%`;
+
+      $("t4-ev-long").textContent = `${ml.ev_long_r >= 0 ? "+" : ""}${ml.ev_long_r}R`;
+      $("t4-ev-long").className = `kpi-val mono ${ml.ev_long_r >= 0 ? "pos" : "neg"}`;
+      $("t4-ev-short").textContent = `${ml.ev_short_r >= 0 ? "+" : ""}${ml.ev_short_r}R`;
+      $("t4-ev-short").className = `kpi-val mono ${ml.ev_short_r >= 0 ? "pos" : "neg"}`;
+
+      $("t4-ml-feats").innerHTML = (ml.top_features || []).map((f) => `
+        <div class="hmm-bar-wrap" style="font-size:11px;">
+          <span style="min-width:128px;color:var(--text);">${f.feature}</span>
+          <div class="hmm-bar-bg"><div class="hmm-bar-fg" style="width:${Math.min(100, f.importance_pct * 3)}%;"></div></div>
+          <span class="mono gold" style="min-width:40px;text-align:right;">${f.importance_pct}%</span>
+          <span class="mono dim" style="min-width:48px;text-align:right;">Z:${f.z_value}</span>
+        </div>
+      `).join("");
+    } else {
+      $("t4-ml-body").innerHTML = `<tr><td colspan="6" class="muted">${(ml && ml.error) || "Need 85+ verified candles for Purged Walk-Forward ML ensemble."}</td></tr>`;
+    }
   }
 
   // ================= TAB 5: TECHNICAL ANALYSIS =================
@@ -746,6 +855,19 @@
   }
 
   // ================= TAB 6: FUNDAMENTAL & NEWS =================
+  async function syncFundamentals(forceRefresh = false) {
+    try {
+      const res = await fetch(`/api/fundamentals?refresh=${forceRefresh ? "true" : "false"}`);
+      const data = await res.json();
+      if (data && data.fundamentals) {
+        if (state.workspace) state.workspace.fundamentals = data.fundamentals;
+        renderFundamentals(data.fundamentals);
+        if (forceRefresh) toast("Macro & Gold News feeds refreshed.");
+      }
+    } catch (e) {
+      if (forceRefresh) toast("Could not refresh Macro feeds right now.");
+    }
+  }
   function renderFundamentals(f) {
     if (!f) return;
     const dxy = f.dxy || {};
@@ -943,18 +1065,18 @@
 
     if (typeof LightweightCharts !== "undefined") {
       const opts = {
-        layout: { background: { color: "#0d0e11" }, textColor: "#a39b8b", fontFamily: "JetBrains Mono, monospace", fontSize: 10 },
-        grid: { vertLines: { color: "#211e18" }, horzLines: { color: "#211e18" } },
-        rightPriceScale: { borderColor: "#202835" },
-        timeScale: { borderColor: "#202835", timeVisible: true },
+        layout: { background: { color: "#0d0c0b" }, textColor: "#b5a992", fontFamily: "JetBrains Mono, monospace", fontSize: 10 },
+        grid: { vertLines: { color: "#231e18" }, horzLines: { color: "#231e18" } },
+        rightPriceScale: { borderColor: "#3a3023" },
+        timeScale: { borderColor: "#3a3023", timeVisible: true },
       };
       if (!state.charts.btEq) {
         state.charts.btEq = LightweightCharts.createChart($("bt-eq-chart"), { ...opts, width: $("bt-eq-chart").clientWidth || 500, height: 240 });
-        state.charts.btEqSeries = state.charts.btEq.addAreaSeries({ lineColor: "#D4AF63", topColor: "rgba(212,175,99,0.28)", bottomColor: "rgba(212,175,99,0.02)" });
+        state.charts.btEqSeries = state.charts.btEq.addAreaSeries({ lineColor: "#d4a85f", topColor: "rgba(212,168,95,0.32)", bottomColor: "rgba(212,168,95,0.02)" });
       }
       if (!state.charts.btDd) {
         state.charts.btDd = LightweightCharts.createChart($("bt-dd-chart"), { ...opts, width: $("bt-dd-chart").clientWidth || 500, height: 240 });
-        state.charts.btDdSeries = state.charts.btDd.addAreaSeries({ lineColor: "#E45D65", topColor: "rgba(228,93,101,0.05)", bottomColor: "rgba(228,93,101,0.32)" });
+        state.charts.btDdSeries = state.charts.btDd.addAreaSeries({ lineColor: "#c94a4a", topColor: "rgba(201,74,74,0.05)", bottomColor: "rgba(201,74,74,0.30)" });
       }
       state.charts.btEqSeries.setData(r.equity_curve);
       state.charts.btDdSeries.setData(r.drawdown_curve);
@@ -1186,6 +1308,10 @@
     const aw = d.ask_wall ? `OFFER $${d.ask_wall.price} (${d.ask_wall.size_oz}oz)` : "OFFER --";
     $("bm-walls").textContent = `${bw} | ${aw}`;
     $("bm-venue-sub").textContent = `Venue: ${d.source || "--"}`;
+    const ab = d.absorption || { signal: "FLOW ALIGNED", bias: "NEUTRAL" };
+    $("bm-abs-badge").textContent = ab.signal;
+    $("bm-abs-badge").className = `badge ${badgeClass(ab.bias)}`;
+    $("bm-abs-badge").title = ab.detail || "";
     $("bm-basis-badge").textContent = `BASIS: ${d.basis_offset_usd >= 0 ? "+" : ""}${fmt(d.basis_offset_usd, 2, "$")}`;
     $("bm-dom-status").textContent = d.l2_available ? "L2 LIVE" : "CANDLE MODE";
     $("bm-dom-status").className = `badge ${d.l2_available ? "b-pos" : "b-warn"}`;
@@ -1285,7 +1411,7 @@
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#090a0d";
+    ctx.fillStyle = "#0b0b0d";
     ctx.fillRect(0, 0, W, H);
 
     const padR = 72;
@@ -1321,8 +1447,8 @@
     state.bmPlotMeta = { pMin, pMax, padT, plotH, plotW, hist };
 
     // Subtle price grid + Y-axis labels
-    ctx.strokeStyle = "rgba(68,59,44,0.32)";
-    ctx.fillStyle = "#a39b8b";
+    ctx.strokeStyle = "rgba(58,48,35,0.55)";
+    ctx.fillStyle = "#b5a992";
     ctx.font = "10px JetBrains Mono, monospace";
     const gridSteps = 8;
     for (let i = 0; i <= gridSteps; i++) {
@@ -1344,17 +1470,17 @@
         Object.entries(snap.heat || {}).forEach(([pStr, q]) => {
           const inten = Math.min(1, Math.pow(q / maxQ, 0.55));
           const y = yOf(Number(pStr)) - bucketPxH / 2;
-          // Heritage Brass -> Glowing Gold -> White-Gold thermal scale
-          const r = Math.round(45 + 210 * inten);
-          const g = Math.round(35 + 185 * inten);
-          const b = Math.round(18 + 115 * Math.pow(inten, 2));
-          ctx.fillStyle = `rgba(${r},${g},${b},${0.18 + 0.78 * inten})`;
+          // Smoked Obsidian -> Burnished Brass -> Molten Gold -> Ivory thermal scale
+          const r = Math.round(48 + 205 * inten);
+          const g = Math.round(36 + 178 * inten);
+          const b = Math.round(18 + 110 * Math.pow(inten, 2.1));
+          ctx.fillStyle = `rgba(${r},${g},${b},${0.20 + 0.78 * inten})`;
           ctx.fillRect(x, y, colW + 0.5, bucketPxH);
         });
       });
 
       // Draw Live Mid Price Trace + Aggressive Trade Bubbles
-      ctx.strokeStyle = "#f0ce84";
+      ctx.strokeStyle = "#e3c48e";
       ctx.lineWidth = 2;
       ctx.beginPath();
       hist.forEach((snap, idx) => {
@@ -1706,7 +1832,7 @@
     });
 
     // Chart style & Indicator toggles
-    ["chart-style", "ind-ema", "ind-vwap", "ind-bb", "ind-vol", "ind-smc", "ind-fib"].forEach((id) => {
+    ["chart-style", "ind-ema", "ind-vwap", "ind-bb", "ind-vol", "ind-smc", "ind-fib", "ind-pos"].forEach((id) => {
       $(id).addEventListener("change", () => {
         if (state.workspace) renderCharts(state.workspace.series, state.workspace.technical, state.workspace.smc);
       });
@@ -1820,11 +1946,15 @@
     $("btn-sig-to-ticket").addEventListener("click", () => {
       const s = state.workspace?.signals?.primary_setup;
       if (!s) return;
+      if (s.action === "WAIT") {
+        toast("Integrated signal is WAIT (no active trade). Wait for Rule + ML alignment before ordering.");
+        return;
+      }
       $("ord-sl").value = s.stop_loss;
       $("ord-tp").value = s.take_profit_2;
-      $("ord-note").value = `AI Signal ${s.action} (${s.confidence_pct}% conf)`;
+      $("ord-note").value = `Integrated ${s.action} (${s.confidence_pct}% conf, ${s.size_label || "1.0x"})`;
       document.querySelector('[data-tab="t1"]').click();
-      toast("Setup prefilled into Paper Order Ticket.");
+      toast(`Integrated ${s.action} setup prefilled into Paper Order Ticket.`);
     });
 
     // Risk Calculator
@@ -2012,6 +2142,41 @@
       }
     });
 
+    $("btn-bm-snap").addEventListener("click", () => {
+      const c = $("bm-canvas");
+      if (!c) return;
+      const a = document.createElement("a");
+      a.href = c.toDataURL("image/png");
+      a.download = `quantshelby_gold_bookmap_${Date.now()}.png`;
+      a.click();
+      toast("Exported Bookmap Heatmap PNG.");
+    });
+
+    // 1-Click Exness MT5 Quick-Connect
+    const runExnessConnect = async (mode) => {
+      const payload = {
+        mode,
+        symbol: $("ex-sym").value,
+        login: $("ex-login").value,
+        password: $("ex-pass").value,
+        server: $("ex-srv").value,
+        path: $("ex-path").value,
+      };
+      const r = await fetch("/api/dev/exness-connect", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (d.connected) {
+        toast(`Exness MT5 CONNECTED: ${d.exness_mt5.symbol} @ ${d.exness_mt5.server}`);
+        syncWorkspace(state.timeframe);
+      } else {
+        toast(d.exness_mt5?.error || "Could not connect to Exness MT5 — verify MT5 is logged in with green bars.");
+      }
+      syncDevTelemetry();
+    };
+    $("btn-ex-auto").addEventListener("click", () => runExnessConnect("auto"));
+    $("btn-ex-creds").addEventListener("click", () => runExnessConnect("credentials"));
+
     // Tab 13 Dev & Telemetry Controls
     $("btn-dev-probe").addEventListener("click", () => { syncDevTelemetry(); toast("Probing all configured XAUUSD venues..."); });
     $("btn-dev-mt5").addEventListener("click", async () => {
@@ -2065,6 +2230,51 @@
       syncJournal();
       toast("Paper ledger reset to initial capital.");
     });
+
+    // Collapsible Right AI Assistant Dock
+    const toggleAiDock = (forceOpen) => {
+      const dock = $("right-ai-dock");
+      if (!dock) return;
+      const open = typeof forceOpen === "boolean" ? forceOpen : !dock.classList.contains("open");
+      dock.classList.toggle("open", open);
+      setTimeout(() => {
+        resizeCharts();
+        resizeBtCharts();
+        if (state.orderflow) { drawBookmapCanvas(state.orderflow); drawCvdCanvas(state.orderflow); }
+        if (state.journalData) drawJournalEquity(state.journalData.equity_curve || []);
+      }, 60);
+    };
+    const sendDockQuery = async (preset) => {
+      const inp = $("dock-input");
+      const msg = (preset || inp.value || "").trim();
+      if (!msg) return;
+      if (!preset) inp.value = "";
+      const log = $("dock-chat-log");
+      log.innerHTML += `<div class="chat-msg user"><div class="chat-meta">Operator</div>${msg.replace(/</g, "&lt;")}</div>`;
+      log.scrollTop = log.scrollHeight;
+      try {
+        const res = await fetch("/api/copilot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: msg, timeframe: state.timeframe }),
+        });
+        const d = await res.json();
+        const fmt = (raw) => String(raw || "")
+          .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/`([^`]+)`/g, "<code>$1</code>");
+        log.innerHTML += `<div class="chat-msg ai"><div class="chat-meta">${d.provider || "QuantShelby AI"} • ${d.timestamp_utc || ""}</div>${fmt(d.reply || d.error || "No response")}</div>`;
+        log.scrollTop = log.scrollHeight;
+      } catch (e) {
+        log.innerHTML += `<div class="chat-msg ai"><div class="chat-meta">Error</div>Could not reach /api/copilot.</div>`;
+      }
+    };
+    $("btn-t6-refresh").addEventListener("click", () => syncFundamentals(true));
+    $("btn-toggle-dock").addEventListener("click", () => toggleAiDock());
+    $("btn-dock-close").addEventListener("click", () => toggleAiDock(false));
+    $("btn-dock-send").addEventListener("click", () => sendDockQuery());
+    $("dock-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendDockQuery(); });
+    document.querySelectorAll(".dock-quick").forEach((b) => b.addEventListener("click", () => sendDockQuery(b.dataset.q)));
 
     window.addEventListener("resize", () => { resizeCharts(); resizeBtCharts(); if (state.orderflow) { drawBookmapCanvas(state.orderflow); drawCvdCanvas(state.orderflow); } if (state.journalData) drawJournalEquity(state.journalData.equity_curve || []); });
   }
