@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List
 
+from pydantic import BaseModel
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -227,7 +228,7 @@ def _build_full_context(timeframe: str = "H1") -> Dict[str, Any]:
     d1_closes = [c.close for c in c_d1.candles] if c_d1.candles else None
     fundamentals = get_fundamentals_bundle(d1_closes)
     intelligence = build_market_intelligence(quote, tech_by_tf, smc_main, fundamentals, active_tf=tf)
-    signals = build_trade_signals(quote, tech_main, smc_main, fundamentals, timeframe=tf)
+    signals = build_trade_signals(quote, tech_main, smc_main, fundamentals, timeframe=tf, candles=main_series.candles)
 
     with _ledger_lock:
         ledger = _load_ledger()
@@ -367,6 +368,68 @@ def api_dev_telemetry():
 def api_dev_clear_cache():
     cleared = market_data_engine.clear_all_caches()
     return {"status": "cleared", "entries_cleared": cleared, "timestamp_utc": utc_now_iso()}
+
+
+
+
+class ExnessConnectRequest(BaseModel):
+    mode: str = "auto"  # "auto" or "credentials"
+    symbol: str = "XAUUSD"
+    login: str = ""
+    password: str = ""
+    server: str = ""
+    path: str = ""
+
+
+def _upsert_dotenv(updates: Dict[str, str]) -> None:
+    env_file = Path(__file__).resolve().parent / ".env"
+    lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else []
+    seen = set()
+    out_lines = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in updates:
+                out_lines.append(f"{k}={updates[k]}")
+                seen.add(k)
+                continue
+        out_lines.append(line)
+    for k, v in updates.items():
+        if k not in seen:
+            out_lines.append(f"{k}={v}")
+    env_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+
+
+@app.post("/api/dev/exness-connect")
+def api_dev_exness_connect(req: ExnessConnectRequest):
+    updates = {
+        "EXNESS_SYMBOL": req.symbol.strip() or "XAUUSD",
+        "EXNESS_MT5_PATH": req.path.strip(),
+    }
+    if req.mode == "auto":
+        updates["EXNESS_MT5_LOGIN"] = ""
+        updates["EXNESS_MT5_PASSWORD"] = ""
+        updates["EXNESS_MT5_SERVER"] = ""
+    else:
+        updates["EXNESS_MT5_LOGIN"] = req.login.strip()
+        updates["EXNESS_MT5_PASSWORD"] = req.password.strip()
+        updates["EXNESS_MT5_SERVER"] = req.server.strip()
+
+    for k, v in updates.items():
+        os.environ[k] = v
+    try:
+        _upsert_dotenv(updates)
+    except Exception:
+        pass
+
+    ok = exness_mt5_bridge.ensure_connected(force=True)
+    market_data_engine.clear_all_caches()
+    return {
+        "connected": ok,
+        "exness_mt5": exness_mt5_bridge.get_status(),
+        "timestamp_utc": utc_now_iso(),
+    }
 
 
 @app.post("/api/dev/reconnect-mt5")
@@ -633,7 +696,7 @@ async def ws_xauusd(websocket: WebSocket):
                     "open_positions": len(account["positions"]),
                 },
             })
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(0.5)
     except WebSocketDisconnect:
         return
     except Exception:
