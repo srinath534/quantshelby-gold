@@ -275,7 +275,7 @@ class XAUUSDMarketDataEngine:
         )
 
     def get_live_quote(self) -> QuoteData:
-        cached = self.cache.get("xau_quote", ttl=1.5)
+        cached = self.cache.get("xau_quote", ttl=0.4)
         if cached is not None:
             return cached
 

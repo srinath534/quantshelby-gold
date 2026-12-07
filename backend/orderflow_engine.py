@@ -244,6 +244,30 @@ def detect_liquidity_shifts(history: List[Dict[str, Any]], min_delta_oz: float =
     return shifts[:12]
 
 
+
+def detect_absorption_and_divergence(
+    cvd_series: List[Dict[str, Any]],
+    history: List[Dict[str, Any]],
+    obi_pct: float = 0.0,
+) -> Dict[str, Any]:
+    """Detect institutional CVD divergence and order-book absorption."""
+    if len(history) >= 4 and len(cvd_series) >= 4:
+        px_chg = float(history[-1].get("mid", 0)) - float(history[-4].get("mid", 0))
+        cvd_chg = float(cvd_series[-1].get("cvd", 0)) - float(cvd_series[-4].get("cvd", 0))
+        if px_chg > 0.30 and cvd_chg < -0.5:
+            return {"signal": "BEARISH CVD DIVERGENCE", "bias": "BEARISH", "detail": f"Price +{px_chg:.2f} while CVD {cvd_chg:.2f} (passive offers absorbing rally)."}
+        if px_chg < -0.30 and cvd_chg > 0.5:
+            return {"signal": "BULLISH CVD DIVERGENCE", "bias": "BULLISH", "detail": f"Price {px_chg:.2f} while CVD +{cvd_chg:.2f} (passive bids absorbing dip)."}
+        if abs(px_chg) <= 0.25 and abs(cvd_chg) >= 2.0:
+            side = "BUY ABSORPTION" if cvd_chg < 0 else "SELL ABSORPTION"
+            return {"signal": side, "bias": "BULLISH" if cvd_chg < 0 else "BEARISH", "detail": f"Heavy aggressive flow ({cvd_chg:+.2f} oz) stalled within ${abs(px_chg):.2f}."}
+    if obi_pct >= 25.0:
+        return {"signal": "HEAVY BID SUPPORT", "bias": "BULLISH", "detail": f"Strong resting bid imbalance (+{obi_pct:.1f}% OBI)."}
+    if obi_pct <= -25.0:
+        return {"signal": "HEAVY OFFER RESISTANCE", "bias": "BEARISH", "detail": f"Strong resting offer imbalance ({obi_pct:.1f}% OBI)."}
+    return {"signal": "FLOW ALIGNED", "bias": "NEUTRAL", "detail": "Price and cumulative volume delta are moving in alignment."}
+
+
 class OrderflowBookmapEngine:
     """Live L2 Order Book, Aggregated Trade Tape & Rolling Bookmap Heatmap Engine."""
 
@@ -370,6 +394,7 @@ class OrderflowBookmapEngine:
                     [{"t": s["t"], "cvd": round(sum((x.get("buy_bubble", 0) - x.get("sell_bubble", 0)) for x in hist_list[:i+1]), 3), "delta": round(s.get("buy_bubble", 0) - s.get("sell_bubble", 0), 3)} for i, s in enumerate(hist_list)]
                     if hist_list else []
                 ),
+                "absorption": detect_absorption_and_divergence([{"cvd": round(sum((x.get("buy_bubble", 0) - x.get("sell_bubble", 0)) for x in hist_list[:i+1]), 3)} for i in range(len(hist_list))], hist_list, obi_pct),
                 "bookmap_history": hist_list,
                 "candle_footprint": candle_fp,
             }
@@ -414,6 +439,7 @@ class OrderflowBookmapEngine:
                 "stacked_imbalances": detect_stacked_imbalances(candle_fp.get("profile", {}).get("levels", [])),
                 "liquidity_shifts": [],
                 "cvd_series": [{"t": str(b["time"])[-5:], "cvd": b["cvd"], "delta": b["delta"]} for b in candle_fp.get("bar_deltas", [])[-30:]],
+                "absorption": detect_absorption_and_divergence([], hist_list, 0.0),
                 "candle_footprint": candle_fp,
                 "error": "Live L2 order book unreachable from this network. Displaying verified OHLCV Volume Profile & Delta.",
             }

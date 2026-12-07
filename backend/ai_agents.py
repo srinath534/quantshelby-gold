@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from backend.config import get_env_secrets, get_provider_status
+from backend.ml_signal_engine import run_ml_signal_ensemble
 from backend.market_data import utc_now_iso
 
 
@@ -125,9 +126,10 @@ def build_trade_signals(
     smc: Dict[str, Any],
     fundamentals: Dict[str, Any],
     timeframe: str = "H1",
+    candles: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
-    """Tab 4: Evidence-backed BUY / SELL / WAIT Trade Signal Evaluator.
-    Never guarantees profits; always includes invalidation, confidence, and data sources."""
+    """Tab 4: Unified Combinational Signal Fusion Engine (Rule Tech/SMC/Macro + 5-Family Quant ML Ensemble).
+    Produces one integrated BUY / SELL / WAIT verdict with zero contradiction between ML and Primary Setup."""
     if not tech.get("available"):
         return {
             "available": False,
@@ -139,62 +141,162 @@ def build_trade_signals(
     px = quote.get("mid") or s["close"]
     atr = max(s["atr_14"], 2.0)
 
-    bull_pts = 0
-    bear_pts = 0
     evidence: List[str] = []
 
-    # 1. Moving average structure
-    if s["ma_bullish_count"] >= 6:
-        bull_pts += 25
-        evidence.append(f"[Verified Technical] Price (${px:.2f}) above {s['ma_bullish_count']}/{s['ma_total_count']} MAs ({s['ema_alignment']}).")
-    elif s["ma_bullish_count"] <= 2:
-        bear_pts += 25
-        evidence.append(f"[Verified Technical] Price (${px:.2f}) below {s['ma_total_count'] - s['ma_bullish_count']}/{s['ma_total_count']} MAs ({s['ema_alignment']}).")
+    # ---- Pillar 1: Technical Structure & Momentum (-100 to +100) ----
+    ma_tot = max(int(s.get("ma_total_count") or 8), 1)
+    ma_bull = int(s.get("ma_bullish_count") or 0)
+    tech_score = ((ma_bull / ma_tot) - 0.5) * 110.0  # -55 to +55
+    if ma_bull >= 6:
+        evidence.append(f"[Verified Technical] Price (${px:.2f}) above {ma_bull}/{ma_tot} MAs ({s['ema_alignment']}).")
+    elif ma_bull <= 2:
+        evidence.append(f"[Verified Technical] Price (${px:.2f}) below {ma_tot - ma_bull}/{ma_tot} MAs ({s['ema_alignment']}).")
     else:
-        evidence.append(f"[Verified Technical] Moving averages mixed ({s['ma_bullish_count']}/{s['ma_total_count']} bullish).")
+        evidence.append(f"[Verified Technical] Moving averages mixed ({ma_bull}/{ma_tot} bullish).")
 
-    # 2. MACD & RSI momentum
     if "BULLISH" in s["macd_status"]:
-        bull_pts += 15
+        tech_score += 30.0
         evidence.append(f"[Verified Momentum] MACD {s['macd_status']} (hist {s['macd_hist']:+.3f}); RSI(14) = {s['rsi_14']:.1f}.")
     elif "BEARISH" in s["macd_status"]:
-        bear_pts += 15
+        tech_score -= 30.0
         evidence.append(f"[Verified Momentum] MACD {s['macd_status']} (hist {s['macd_hist']:+.3f}); RSI(14) = {s['rsi_14']:.1f}.")
 
     if s["rsi_14"] >= 72:
-        bear_pts += 10
+        tech_score -= 18.0
         evidence.append(f"[Risk Caution] RSI(14) at {s['rsi_14']:.1f} indicates stretched overbought conditions.")
     elif s["rsi_14"] <= 28:
-        bull_pts += 10
+        tech_score += 18.0
         evidence.append(f"[Risk Caution] RSI(14) at {s['rsi_14']:.1f} indicates stretched oversold conditions.")
+    tech_score = max(-100.0, min(100.0, tech_score))
 
-    # 3. SMC Structure & Dealing Range
+    # ---- Pillar 2: Smart Money / SMC Structure (-100 to +100) ----
+    smc_score = 0.0
     if smc.get("available"):
         sb = smc.get("structure_bias")
-        zone = smc.get("dealing_range", {}).get("zone", "")
+        zone = str(smc.get("dealing_range", {}).get("zone", ""))
         if sb == "BULLISH":
-            bull_pts += 25
+            smc_score += 65.0
             evidence.append(f"[Verified SMC] Market structure bias is BULLISH; price currently in {zone}.")
         elif sb == "BEARISH":
-            bear_pts += 25
+            smc_score -= 65.0
             evidence.append(f"[Verified SMC] Market structure bias is BEARISH; price currently in {zone}.")
+        if "DISCOUNT" in zone.upper():
+            smc_score += 20.0
+        elif "PREMIUM" in zone.upper():
+            smc_score -= 20.0
         if smc.get("order_blocks"):
             ob = smc["order_blocks"][0]
             evidence.append(f"[Verified SMC] Nearest Order Block: {ob['direction']} at ${ob['zone_low']:.2f}–${ob['zone_high']:.2f} ({ob['status']}).")
+    smc_score = max(-100.0, min(100.0, smc_score))
 
-    # 4. Macro & News Sentiment
+    # ---- Pillar 3: Macro & News Regime (-100 to +100) ----
     mb = fundamentals.get("macro_bias", "NEUTRAL")
+    macro_score = 0.0
     if mb == "BULLISH":
-        bull_pts += 15
+        macro_score = 65.0
         evidence.append("[Verified Macro] Macro drivers (DXY / US10Y / Gold news sentiment) lean BULLISH for Gold.")
     elif mb == "BEARISH":
-        bear_pts += 15
+        macro_score = -65.0
         evidence.append("[Verified Macro] Macro drivers (DXY / US10Y / Gold news sentiment) lean BEARISH for Gold.")
 
-    net = bull_pts - bear_pts
-    if net >= 20:
+    # Rule Engine Composite (Technical 25 / SMC 20 / Macro 15 -> normalized to 100%)
+    rule_score = round((0.25 * tech_score + 0.20 * smc_score + 0.15 * macro_score) / 0.60, 1)
+    if rule_score >= 15.0:
+        rule_action = "BUY"
+    elif rule_score <= -15.0:
+        rule_action = "SELL"
+    else:
+        rule_action = "WAIT"
+
+    # ---- Pillar 4: 5-Family Quant ML Ensemble (-100 to +100) ----
+    ml_ens = run_ml_signal_ensemble(candles, spread_usd=float(quote.get("spread") or 0.30)) if candles else {"available": False}
+    ml_score = 0.0
+    ml_action = "WAIT"
+    w_ml = 0.0
+    if ml_ens.get("available"):
+        ml_action = ml_ens["ensemble_bias"]
+        tier = ml_ens["calibration_tier"]
+        prob_edge = float(ml_ens["prob_up_pct"]) - float(ml_ens["prob_down_pct"])  # -100 to +100
+        ml_score = prob_edge * 2.2
+        if ml_ens.get("ev_long_r", 0) > 0.15:
+            ml_score += 12.0
+        elif ml_ens.get("ev_short_r", 0) > 0.15:
+            ml_score -= 12.0
+        ml_score = round(max(-100.0, min(100.0, ml_score)), 1)
+
+        # Reliability-calibrated ML weight (HIGH 45%, MEDIUM 40%, CAUTION 30%)
+        w_ml = 0.45 if tier == "HIGH" else (0.40 if tier == "MEDIUM" else 0.30)
+
+        if ml_action == "BUY":
+            evidence.append(
+                f"[ML 5-Family Ensemble] P(Up)={ml_ens['prob_up_pct']}% ({ml_ens['agreement_summary']}), "
+                f"OOS Acc={ml_ens['oos_accuracy_pct']}% (Brier {ml_ens['oos_brier']}), Long EV={ml_ens['ev_long_r']:+.2f}R."
+            )
+        elif ml_action == "SELL":
+            evidence.append(
+                f"[ML 5-Family Ensemble] P(Down)={ml_ens['prob_down_pct']}% ({ml_ens['agreement_summary']}), "
+                f"OOS Acc={ml_ens['oos_accuracy_pct']}% (Brier {ml_ens['oos_brier']}), Short EV={ml_ens['ev_short_r']:+.2f}R."
+            )
+        else:
+            evidence.append(
+                f"[ML 5-Family Ensemble] Neutral/Timeout ({ml_ens['agreement_summary']}, P(Up)={ml_ens['prob_up_pct']}%, OOS Acc={ml_ens['oos_accuracy_pct']}%)."
+            )
+        if tier == "CAUTION":
+            evidence.append("[ML Overfitting Guardrail] Purged OOS signal-to-noise ratio is low — integrated engine automatically caps position size.")
+
+    w_rule = round(1.0 - w_ml, 2)
+
+    # ---- Unified Combinational Fusion ----
+    combined_score = round(w_rule * rule_score + w_ml * ml_score, 1)
+    combined_bull_pct = round(max(5.0, min(95.0, 50.0 + combined_score / 2.0)), 1)
+    combined_bear_pct = round(100.0 - combined_bull_pct, 1)
+    bull_pts = int(round(combined_bull_pct))
+    bear_pts = int(round(combined_bear_pct))
+
+    hard_conflict = (
+        ml_ens.get("available")
+        and ((rule_action == "BUY" and ml_action == "SELL") or (rule_action == "SELL" and ml_action == "BUY"))
+    )
+
+    if hard_conflict:
+        action = "WAIT"
+        alignment_status = "CONFLICT — RULE vs ML"
+        size_multiplier = 0.0
+        size_label = "0.0x STAND ASIDE"
+        confidence = max(40, int(round(55 - abs(combined_score) * 0.2)))
+    elif combined_score >= 12.0:
         action = "BUY"
-        confidence = min(88, 52 + abs(net) // 2)
+        full_align = (not ml_ens.get("available")) or (rule_action == "BUY" and ml_action == "BUY")
+        low_oos = ml_ens.get("available") and ml_ens.get("calibration_tier") == "CAUTION"
+        alignment_status = "FULL ALIGNMENT (RULE + ML)" if (full_align and ml_ens.get("available")) else "INTEGRATED BULLISH CONSENSUS"
+        size_multiplier = 1.0 if (full_align and not low_oos) else 0.5
+        size_label = "1.0x FULL SIZE" if size_multiplier == 1.0 else "0.5x REDUCED SIZE"
+        confidence = min(90, int(round(54 + abs(combined_score) * 0.45 - (6 if low_oos else 0))))
+    elif combined_score <= -12.0:
+        action = "SELL"
+        full_align = (not ml_ens.get("available")) or (rule_action == "SELL" and ml_action == "SELL")
+        low_oos = ml_ens.get("available") and ml_ens.get("calibration_tier") == "CAUTION"
+        alignment_status = "FULL ALIGNMENT (RULE + ML)" if (full_align and ml_ens.get("available")) else "INTEGRATED BEARISH CONSENSUS"
+        size_multiplier = 1.0 if (full_align and not low_oos) else 0.5
+        size_label = "1.0x FULL SIZE" if size_multiplier == 1.0 else "0.5x REDUCED SIZE"
+        confidence = min(90, int(round(54 + abs(combined_score) * 0.45 - (6 if low_oos else 0))))
+    else:
+        action = "WAIT"
+        alignment_status = "NEUTRAL / LOW EDGE"
+        size_multiplier = 0.0
+        size_label = "0.0x STAND ASIDE"
+        confidence = max(42, int(round(62 - abs(combined_score))))
+
+    evidence.insert(
+        0,
+        f"[Integrated Fusion] Rule={rule_action} ({rule_score:+.1f}, {int(round(w_rule*100))}%) + "
+        f"ML={ml_action} ({ml_score:+.1f}, {int(round(w_ml*100))}%) => Combined={action} ({combined_score:+.1f}, {size_label}).",
+    )
+
+    buy_trigger = round(px + 0.50 * atr, 2)
+    sell_trigger = round(px - 0.50 * atr, 2)
+
+    if action == "BUY":
         entry_low = round(px - 0.35 * atr, 2)
         entry_high = round(px + 0.15 * atr, 2)
         sl = round(px - 1.45 * atr, 2)
@@ -203,12 +305,11 @@ def build_trade_signals(
         tp3 = round(px + 3.80 * atr, 2)
         invalidation = f"Confirmed {timeframe} candle close below ${sl:.2f} or bearish CHoCH below prior swing low."
         reasoning = (
-            f"Confluence favors long XAUUSD continuation on {timeframe}: bullish moving-average alignment, "
-            f"constructive momentum, and supportive structure/macro balance. Optimal execution is on pullbacks into ${entry_low:.2f}–${entry_high:.2f}."
+            f"Integrated Combinational Verdict: BUY XAUUSD on {timeframe} ({alignment_status}, {size_label}). "
+            f"Combined Bull/Bear consensus is {combined_bull_pct}% / {combined_bear_pct}% (score {combined_score:+.1f}). "
+            f"Optimal execution is on pullbacks into ${entry_low:.2f}–${entry_high:.2f}."
         )
-    elif net <= -20:
-        action = "SELL"
-        confidence = min(88, 52 + abs(net) // 2)
+    elif action == "SELL":
         entry_low = round(px - 0.15 * atr, 2)
         entry_high = round(px + 0.35 * atr, 2)
         sl = round(px + 1.45 * atr, 2)
@@ -217,33 +318,73 @@ def build_trade_signals(
         tp3 = round(px - 3.80 * atr, 2)
         invalidation = f"Confirmed {timeframe} candle close above ${sl:.2f} or bullish CHoCH above prior swing high."
         reasoning = (
-            f"Confluence favors short XAUUSD pressure on {timeframe}: bearish EMA/momentum alignment "
-            f"reinforced by downside structure/macro headwinds. Watch rallies into ${entry_low:.2f}–${entry_high:.2f}."
+            f"Integrated Combinational Verdict: SELL XAUUSD on {timeframe} ({alignment_status}, {size_label}). "
+            f"Combined Bear/Bull consensus is {combined_bear_pct}% / {combined_bull_pct}% (score {combined_score:+.1f}). "
+            f"Watch rallies into ${entry_low:.2f}–${entry_high:.2f} for short entry."
         )
     else:
-        action = "WAIT"
-        confidence = max(45, 65 - abs(net))
-        entry_low = round(px - 0.5 * atr, 2)
-        entry_high = round(px + 0.5 * atr, 2)
-        sl = round(px - 1.5 * atr, 2)
-        tp1 = round(px + 1.5 * atr, 2)
-        tp2 = round(px + 2.5 * atr, 2)
-        tp3 = round(px + 3.5 * atr, 2)
-        invalidation = f"Wait for clean {timeframe} displacement and close outside ${entry_low:.2f}–${entry_high:.2f} with ADX > 20."
+        entry_low = sell_trigger
+        entry_high = buy_trigger
+        # Orient standby reference levels along the slight combined lean (never hardcoded BUY when bearish!)
+        if combined_score < 0:
+            sl = round(px + 1.45 * atr, 2)
+            tp1 = round(px - 1.50 * atr, 2)
+            tp2 = round(px - 2.60 * atr, 2)
+            tp3 = round(px - 3.80 * atr, 2)
+        else:
+            sl = round(px - 1.45 * atr, 2)
+            tp1 = round(px + 1.50 * atr, 2)
+            tp2 = round(px + 2.60 * atr, 2)
+            tp3 = round(px + 3.80 * atr, 2)
+        invalidation = (
+            f"No active trade ({alignment_status}). Wait for confirmed {timeframe} close above ${buy_trigger:.2f} (BUY trigger) "
+            f"or below ${sell_trigger:.2f} (SELL trigger) with Rule + ML alignment."
+        )
         reasoning = (
-            f"Signals are conflicted on {timeframe} (Bull score {bull_pts} vs Bear score {bear_pts}). "
-            f"Capital preservation takes priority until price breaks structure with volume/momentum confirmation."
+            f"Integrated Combinational Verdict: WAIT on {timeframe} ({alignment_status}). "
+            f"Rule Engine ({rule_action}, {rule_score:+.1f}) and 5-Family ML Ensemble ({ml_action}, {ml_score:+.1f}) "
+            f"yield a net score of {combined_score:+.1f}. Capital preservation takes priority until both engines align."
         )
 
     sl_dist = abs(px - sl)
     rr_tp1 = round(abs(tp1 - px) / max(sl_dist, 0.01), 2)
     rr_tp2 = round(abs(tp2 - px) / max(sl_dist, 0.01), 2)
 
+    integrated_fusion = {
+        "combined_action": action,
+        "combined_score": combined_score,
+        "combined_bull_pct": combined_bull_pct,
+        "combined_bear_pct": combined_bear_pct,
+        "alignment_status": alignment_status,
+        "hard_conflict": bool(hard_conflict),
+        "size_multiplier": size_multiplier,
+        "size_label": size_label,
+        "rule_action": rule_action,
+        "rule_score": rule_score,
+        "rule_weight_pct": int(round(w_rule * 100)),
+        "ml_action": ml_action,
+        "ml_score": ml_score,
+        "ml_weight_pct": int(round(w_ml * 100)),
+        "ml_prob_up_pct": ml_ens.get("prob_up_pct") if ml_ens.get("available") else None,
+        "ml_prob_down_pct": ml_ens.get("prob_down_pct") if ml_ens.get("available") else None,
+        "ml_oos_acc_pct": ml_ens.get("oos_accuracy_pct") if ml_ens.get("available") else None,
+        "pillar_scores": {
+            "technical": round(tech_score, 1),
+            "smc": round(smc_score, 1),
+            "macro": round(macro_score, 1),
+            "ml_ensemble": ml_score,
+        },
+        "buy_trigger": buy_trigger,
+        "sell_trigger": sell_trigger,
+    }
+
     return {
         "available": True,
         "timestamp_utc": utc_now_iso(),
         "timeframe": timeframe,
         "disclaimer": "AI-generated analytical setup for research & paper testing only. No trade outcome or profit is guaranteed.",
+        "integrated_fusion": integrated_fusion,
+        "ml_ensemble": ml_ens,
         "primary_setup": {
             "action": action,
             "entry_price": round(px, 2),
@@ -252,18 +393,27 @@ def build_trade_signals(
             "take_profit_1": tp1,
             "take_profit_2": tp2,
             "take_profit_3": tp3,
+            "buy_trigger": buy_trigger,
+            "sell_trigger": sell_trigger,
             "rr_tp1": rr_tp1,
             "rr_tp2": rr_tp2,
             "confidence_pct": confidence,
             "bull_score": bull_pts,
             "bear_score": bear_pts,
+            "size_label": size_label,
+            "alignment_status": alignment_status,
             "reasoning_summary": reasoning,
             "evidence": evidence,
             "invalidation_condition": invalidation,
-            "data_sources": [quote.get("source", "XAUUSD Feed"), f"{timeframe} Technical Engine", "SMC Liquidity Engine", "Macro Engine"],
+            "data_sources": [
+                quote.get("source", "XAUUSD Feed"),
+                f"Technical Engine ({timeframe})",
+                "SMC Engine",
+                "Macro Engine",
+                "5-Family Quant ML Ensemble (Purged OOS)",
+            ],
         },
     }
-
 
 def _call_external_llm(
     system_prompt: str,
