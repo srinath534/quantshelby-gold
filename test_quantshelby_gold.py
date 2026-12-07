@@ -242,5 +242,52 @@ class TestQuantShelbyGold(unittest.TestCase):
         self.assertIn("closed_trades", d)
 
 
+
+    def test_14_exness_quick_connect_and_absorption(self):
+        from backend.orderflow_engine import detect_absorption_and_divergence
+
+        hist = [{"mid": 3790.0}, {"mid": 3790.5}, {"mid": 3791.0}, {"mid": 3792.0}]
+        cvd = [{"cvd": 10.0}, {"cvd": 9.0}, {"cvd": 8.0}, {"cvd": 6.5}]
+        res = detect_absorption_and_divergence(cvd, hist, 0.0)
+        self.assertEqual(res["signal"], "BEARISH CVD DIVERGENCE")
+        self.assertEqual(res["bias"], "BEARISH")
+
+        r = self.client.post("/api/dev/exness-connect", json={"mode": "auto", "symbol": "XAUUSD"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("exness_mt5", r.json())
+
+
+
+    def test_15_ml_5family_ensemble_triple_barrier_and_purged_oos(self):
+        from backend.ml_signal_engine import run_ml_signal_ensemble
+        from backend.ai_agents import build_trade_signals
+        from backend.technical_engine import compute_technical_analysis
+        from backend.smc_engine import compute_smc_analysis
+
+        ml = run_ml_signal_ensemble(self.candles, spread_usd=0.25)
+        self.assertTrue(ml["available"])
+        self.assertEqual(len(ml["models"]), 5)
+        tb = ml["triple_barrier_probs"]
+        self.assertAlmostEqual(tb["upper_profit_pct"] + tb["lower_stop_pct"] + tb["time_barrier_pct"], 100.0, delta=0.3)
+        self.assertEqual(len(ml["top_features"]), 5)
+        self.assertIn(ml["ensemble_bias"], ("BUY", "SELL", "WAIT"))
+
+        tech = compute_technical_analysis(self.candles)
+        smc = compute_smc_analysis(self.candles)
+        sig = build_trade_signals({"mid": self.candles[-1].close, "spread": 0.25}, tech, smc, {"macro_bias": "NEUTRAL"}, "H1", candles=self.candles)
+        self.assertTrue(sig["ml_ensemble"]["available"])
+        self.assertIn("integrated_fusion", sig)
+        fus = sig["integrated_fusion"]
+        setup = sig["primary_setup"]
+        # Integrated verdict must match primary_setup action and never contradict SL/TP orientation
+        self.assertEqual(fus["combined_action"], setup["action"])
+        if setup["action"] == "BUY":
+            self.assertLess(setup["stop_loss"], setup["entry_price"])
+            self.assertGreater(setup["take_profit_1"], setup["entry_price"])
+        elif setup["action"] == "SELL":
+            self.assertGreater(setup["stop_loss"], setup["entry_price"])
+            self.assertLess(setup["take_profit_1"], setup["entry_price"])
+
+
 if __name__ == "__main__":
     unittest.main()
