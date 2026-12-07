@@ -763,11 +763,118 @@ tbody tr:hover td { background: rgba(201, 164, 106, 0.06); }
   .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g-main-side, .g-side-main { grid-template-columns: 1fr; }
 }
-@media (max-width: 860px) {
-  .sidebar { width: 62px; }
-  .ai-dock.open { position: fixed; right: 0; top: 50px; z-index: 90; box-shadow: -8px 0 24px rgba(0,0,0,0.7); }
-  .g-5, .g-4, .g-3, .g-2 { grid-template-columns: 1fr; }
-  .cmd-search { display: none; }
+/* ================= TABLET & MOBILE FULL RESPONSIVE FIT (PURE CSS) ================= */
+@media (max-width: 960px) {
+  .topbar {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    height: auto;
+    min-height: 46px;
+    padding: 6px 8px;
+    gap: 6px;
+    overflow: visible;
+  }
+  .top-brand {
+    padding-right: 0;
+    border-right: none;
+    gap: 6px;
+  }
+  .brand-wordmark { font-size: 14px; letter-spacing: 1.4px; }
+  .brand-cap, .brand-est, .session-strip, .cmd-search, #utc-clock { display: none !important; }
+  .topbar-center { flex: 0 1 auto; }
+  .ticker-strip { padding: 3px 7px; gap: 6px; }
+  .ticker-price { font-size: 13px; }
+  .ticker-meta { display: none; }
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .topbar-right .net-pill { flex: 1 1 auto; justify-content: center; height: 26px; font-size: 9px; }
+  .topbar-right .btn-sm { padding: 4px 7px; font-size: 9.5px; }
+
+  /* Turn Left Sidebar into Horizontal Swipeable Tab Rail on Mobile/Tablet */
+  .app-shell {
+    flex-direction: column;
+    min-height: auto;
+  }
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: sticky;
+    top: 0;
+    z-index: 55;
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 4px 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .sidebar::-webkit-scrollbar { display: none; }
+  .side-nav {
+    flex-direction: row;
+    gap: 4px;
+    width: max-content;
+  }
+  .side-btn {
+    width: auto;
+    min-width: 60px;
+    padding: 5px 8px 4px;
+    flex-shrink: 0;
+    border-left: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+  }
+  .side-btn.active {
+    border-left: 1px solid var(--border-hi);
+    border-bottom: 2px solid var(--gold-bright);
+  }
+  .side-footer { display: none; }
+
+  /* Full-Width Workspace & Touch-Friendly Grids */
+  .workspace-col { width: 100%; }
+  .main-wrap { padding: 8px 8px 20px; }
+  .g-5, .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g-3, .g-2, .g-main-side, .g-side-main { grid-template-columns: 1fr; }
+  .panel { padding: 8px 9px; }
+  .kpi-val { font-size: 14px; }
+
+  /* Responsive Charts, Bookmap & Swipeable Tables */
+  .chart-box { min-height: 300px; height: 320px !important; }
+  .subchart-box { min-height: 130px; }
+  .bm-canvas-wrap { height: 290px; }
+  .bm-cvd-wrap { height: 135px; }
+  .chat-log { height: 300px; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  table { font-size: 10.5px; }
+  th, td { padding: 5px 6px; }
+
+  /* Full-Screen Overlay AI Lab Dock on Mobile */
+  .ai-dock.open {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: 100%;
+    height: 100dvh;
+    top: 0;
+    right: 0;
+    z-index: 130;
+    border-left: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .g-5, .g-4 { grid-template-columns: 1fr; }
+  .brand-wordmark { font-size: 13px; letter-spacing: 1px; }
+  .form-grid { grid-template-columns: 1fr; }
+  .btn-group { width: 100%; }
+  .btn-group .btn { flex: 1 1 auto; }
 }
 
 /* ================= TOPBAR CENTER GROUP & LIVE TICK FLASH ================= */
