@@ -15,7 +15,7 @@ from __future__ import annotations
 import statistics
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -123,6 +123,23 @@ class XAUUSDMarketDataEngine:
         self.cache = TTLCache()
         self.session = requests.Session()
         self.session.headers.update(BROWSER_HEADERS)
+        self._pool = ThreadPoolExecutor(max_workers=12)
+        self._quote_lock = threading.Lock()
+        self._cooldown_lock = threading.Lock()
+        self._venue_cooldown: Dict[str, float] = {}
+
+    def _is_cooled_down(self, name: str) -> bool:
+        with self._cooldown_lock:
+            until = self._venue_cooldown.get(name, 0.0)
+            return time.time() < until
+
+    def _mark_venue_failed(self, name: str, cooldown_sec: float = 90.0) -> None:
+        with self._cooldown_lock:
+            self._venue_cooldown[name] = time.time() + cooldown_sec
+
+    def _mark_venue_ok(self, name: str) -> None:
+        with self._cooldown_lock:
+            self._venue_cooldown.pop(name, None)
 
     # ------------------------------------------------------------------
     # LIVE SPOT QUOTE ADAPTERS
@@ -131,7 +148,7 @@ class XAUUSDMarketDataEngine:
         host = "https://api-fxtrade.oanda.com" if env == "live" else "https://api-fxpractice.oanda.com"
         url = f"{host}/v3/accounts/{account_id}/pricing?instruments=XAU_USD"
         t0 = time.perf_counter()
-        r = self.session.get(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=4.0)
+        r = self.session.get(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=(1.2, 2.0))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -154,7 +171,7 @@ class XAUUSDMarketDataEngine:
     def _quote_from_twelvedata(self, api_key: str) -> Optional[QuoteData]:
         url = f"https://api.twelvedata.com/quote?symbol=XAU/USD&apikey={api_key}"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=4.0)
+        r = self.session.get(url, timeout=(1.2, 2.0))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -179,7 +196,7 @@ class XAUUSDMarketDataEngine:
     def _quote_from_swissquote(self) -> Optional[QuoteData]:
         url = "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=3.5)
+        r = self.session.get(url, timeout=(1.2, 1.8))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -209,7 +226,7 @@ class XAUUSDMarketDataEngine:
     def _quote_from_goldprice(self) -> Optional[QuoteData]:
         url = "https://data-asg.goldprice.org/dbXRates/USD"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=3.5)
+        r = self.session.get(url, timeout=(1.2, 1.8))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -234,7 +251,7 @@ class XAUUSDMarketDataEngine:
     def _quote_from_goldapi_free(self) -> Optional[QuoteData]:
         url = "https://api.gold-api.com/price/XAU"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=3.5)
+        r = self.session.get(url, timeout=(1.2, 1.8))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -252,7 +269,7 @@ class XAUUSDMarketDataEngine:
     def _quote_from_binance_paxg(self) -> Optional[QuoteData]:
         url = "https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=3.5)
+        r = self.session.get(url, timeout=(1.2, 1.8))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -275,9 +292,16 @@ class XAUUSDMarketDataEngine:
         )
 
     def get_live_quote(self) -> QuoteData:
-        cached = self.cache.get("xau_quote", ttl=0.4)
+        cached = self.cache.get("xau_quote", ttl=0.35)
         if cached is not None:
             return cached
+        with self._quote_lock:
+            cached = self.cache.get("xau_quote", ttl=0.35)
+            if cached is not None:
+                return cached
+            return self._fetch_live_quote_uncached()
+
+    def _fetch_live_quote_uncached(self) -> QuoteData:
 
         # Priority #1: Direct Native Exness MetaTrader 5 Live Feed (exact Exness Bid/Ask/Spread)
         try:
@@ -310,12 +334,38 @@ class XAUUSDMarketDataEngine:
             except Exception as exc:
                 return (prio, name, None, str(exc))
 
-        with ThreadPoolExecutor(max_workers=len(tasks)) as ex:
-            for prio, name, q, err in ex.map(_run, tasks):
+        active_tasks = [t for t in tasks if not self._is_cooled_down(t[1])]
+        if not active_tasks:
+            active_tasks = tasks  # retry all if everything was cooled down
+
+        futs = {self._pool.submit(_run, item): item for item in active_tasks}
+        pending = set(futs.keys())
+        deadline = time.time() + 2.0
+        first_hit_ts = None
+
+        while pending:
+            now = time.time()
+            rem = (min(deadline, first_hit_ts + 0.22) if first_hit_ts else deadline) - now
+            if rem <= 0:
+                break
+            done, pending = wait(pending, timeout=rem, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for f in done:
+                prio, name, q, err = f.result()
                 if q is not None and _valid_xau(q.mid):
+                    self._mark_venue_ok(name)
                     results.append((prio, q))
-                elif err:
-                    errors.append(f"{name}: {err}")
+                    if first_hit_ts is None:
+                        first_hit_ts = time.time()
+                else:
+                    self._mark_venue_failed(name, 90.0)
+                    if err:
+                        errors.append(f"{name}: {err}")
+        for f in pending:
+            _, name, _ = futs[f]
+            self._mark_venue_failed(name, 60.0)
+            f.cancel()
 
         if results:
             results.sort(key=lambda x: x[0])
@@ -393,7 +443,7 @@ class XAUUSDMarketDataEngine:
         gran = TIMEFRAME_MAP[tf]["oanda"]
         url = f"{host}/v3/instruments/XAU_USD/candles?granularity={gran}&count={min(limit, 500)}&price=M"
         t0 = time.perf_counter()
-        r = self.session.get(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=5.5)
+        r = self.session.get(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=(1.5, 2.5))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -413,7 +463,7 @@ class XAUUSDMarketDataEngine:
         interval = TIMEFRAME_MAP[tf]["td"]
         url = f"https://api.twelvedata.com/time_series?symbol=XAU/USD&interval={interval}&outputsize={min(limit, 500)}&apikey={api_key}"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=5.5)
+        r = self.session.get(url, timeout=(1.5, 2.5))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -435,7 +485,7 @@ class XAUUSDMarketDataEngine:
         interval = TIMEFRAME_MAP[tf]["bn"]
         url = f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={interval}&limit={min(limit, 500)}"
         t0 = time.perf_counter()
-        r = self.session.get(url, timeout=5.0)
+        r = self.session.get(url, timeout=(1.5, 2.2))
         latency = round((time.perf_counter() - t0) * 1000.0, 2)
         if r.status_code != 200:
             return None
@@ -467,7 +517,7 @@ class XAUUSDMarketDataEngine:
             url = f"https://{host}/v8/finance/chart/{symbol}?interval={cfg['yf_interval']}&range={cfg['yf_range']}"
             t0 = time.perf_counter()
             try:
-                r = self.session.get(url, timeout=5.5)
+                r = self.session.get(url, timeout=(1.5, 2.5))
             except Exception:
                 continue
             latency = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -533,22 +583,52 @@ class XAUUSDMarketDataEngine:
                 errors.append(f"TwelveData: {exc}")
 
         if series is None:
-            try:
-                series = self._candles_from_yahoo("XAUUSD=X", "Yahoo Finance Spot XAU/USD (XAUUSD=X)", tf, limit)
-            except Exception as exc:
-                errors.append(f"YahooSpot: {exc}")
+            candle_tasks = [
+                (1, "CandleYahooSpot", lambda: self._candles_from_yahoo("XAUUSD=X", "Yahoo Finance Spot XAU/USD (XAUUSD=X)", tf, limit)),
+                (2, "CandleYahooGCF", lambda: self._candles_from_yahoo("GC=F", "Yahoo Finance COMEX Gold (GC=F)", tf, limit)),
+                (3, "CandleBinancePAXG", lambda: self._candles_from_binance_paxg(tf, limit)),
+            ]
+            active_c = [t for t in candle_tasks if not self._is_cooled_down(t[1])] or candle_tasks
 
-        if series is None:
-            try:
-                series = self._candles_from_binance_paxg(tf, limit)
-            except Exception as exc:
-                errors.append(f"BinancePAXG: {exc}")
+            def _run_c(item):
+                prio, name, fn = item
+                try:
+                    return (prio, name, fn(), None)
+                except Exception as exc:
+                    return (prio, name, None, str(exc))
 
-        if series is None:
-            try:
-                series = self._candles_from_yahoo("GC=F", "Yahoo Finance COMEX Gold (GC=F)", tf, limit)
-            except Exception as exc:
-                errors.append(f"YahooGCF: {exc}")
+            c_futs = {self._pool.submit(_run_c, item): item for item in active_c}
+            c_pending = set(c_futs.keys())
+            c_hits: List[Tuple[int, CandleSeries]] = []
+            c_deadline = time.time() + 3.0
+            c_first = None
+
+            while c_pending:
+                rem = (min(c_deadline, c_first + 0.30) if c_first else c_deadline) - time.time()
+                if rem <= 0:
+                    break
+                done, c_pending = wait(c_pending, timeout=rem, return_when=FIRST_COMPLETED)
+                if not done:
+                    break
+                for f in done:
+                    prio, name, s_res, err = f.result()
+                    if s_res is not None and s_res.candles:
+                        self._mark_venue_ok(name)
+                        c_hits.append((prio, s_res))
+                        if c_first is None:
+                            c_first = time.time()
+                        if prio == 1:
+                            c_pending.clear()
+                            break
+                    else:
+                        self._mark_venue_failed(name, 90.0)
+                        if err:
+                            errors.append(f"{name}: {err}")
+            for f in c_pending:
+                f.cancel()
+            if c_hits:
+                c_hits.sort(key=lambda x: x[0])
+                series = c_hits[0][1]
 
         # Spot-Basis Alignment: if candle source is a futures/token proxy with a small basis offset
         # relative to verified Spot XAUUSD, align candles cleanly so every tab shares one exact Spot price
@@ -588,6 +668,8 @@ class XAUUSDMarketDataEngine:
 
 
     def clear_all_caches(self) -> int:
+        with self._cooldown_lock:
+            self._venue_cooldown.clear()
         with self.cache._lock:
             n = len(self.cache._store)
             self.cache._store.clear()

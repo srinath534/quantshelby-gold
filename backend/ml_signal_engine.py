@@ -22,18 +22,22 @@ import numpy as np
 from backend.models import Candle
 
 FEATURE_NAMES = [
-    "1-Bar Return",
-    "3-Bar Return",
-    "5-Bar Return",
-    "10-Bar Return",
+    "1-Bar Return / ATR",
+    "3-Bar Return / ATR",
+    "5-Bar Return / ATR",
+    "10-Bar Return / ATR",
     "RSI(14) Norm",
     "MACD Hist / ATR",
     "EMA 20-50 / ATR",
-    "Close vs EMA20",
+    "Close vs EMA20 / ATR",
     "Bollinger %B",
     "Vol Regime (ATR)",
     "Candle Body Ratio",
     "10-Bar Realized Vol",
+    "Upper Wick / ATR",
+    "Lower Wick / ATR",
+    "Round-$50 Dist / ATR",
+    "Session Cycle (LDN/NY)",
 ]
 
 
@@ -107,11 +111,29 @@ def _build_features_and_triple_barrier(
     vol_reg = np.clip((atr14 / atr50) - 1.0, -1.5, 2.5)
     body_ratio = (closes - opens) / np.maximum(highs - lows, 0.05)
 
+    # Gold-Specific Feature Engineering (Volatility-Normalized + Round-$50 + Session Timing)
+    atr_ret1 = np.clip((closes - prev_c) / atr14, -4.0, 4.0)
+    prev3 = np.concatenate([closes[:3], closes[:-3]])
+    prev5 = np.concatenate([closes[:5], closes[:-5]])
+    prev10 = np.concatenate([closes[:10], closes[:-10]])
+    atr_ret3 = np.clip((closes - prev3) / (atr14 * 1.732), -5.0, 5.0)
+    atr_ret5 = np.clip((closes - prev5) / (atr14 * 2.236), -5.0, 5.0)
+    atr_ret10 = np.clip((closes - prev10) / (atr14 * 3.162), -6.0, 6.0)
+
+    upper_wick_atr = np.clip((highs - np.maximum(opens, closes)) / atr14, 0.0, 4.0)
+    lower_wick_atr = np.clip((np.minimum(opens, closes) - lows) / atr14, 0.0, 4.0)
+    nearest_50 = np.round(closes / 50.0) * 50.0
+    round50_dist_atr = np.clip((closes - nearest_50) / atr14, -4.0, 4.0)
+
+    times = np.array([float(getattr(c, "time", 0) or 0) for c in candles], dtype=float)
+    utc_hours = ((times % 86400.0) / 3600.0)
+    session_cycle = np.cos(2.0 * np.pi * (utc_hours - 14.0) / 24.0)
+
     X_all = np.column_stack([
-        r1 * 100.0,
-        r3 * 100.0,
-        r5 * 100.0,
-        r10 * 100.0,
+        atr_ret1,
+        atr_ret3,
+        atr_ret5,
+        atr_ret10,
         rsi_norm,
         np.clip(macd_hist_norm, -4.0, 4.0),
         np.clip(ema_spread, -6.0, 6.0),
@@ -120,6 +142,10 @@ def _build_features_and_triple_barrier(
         vol_reg,
         body_ratio,
         rvol10 * 100.0,
+        upper_wick_atr,
+        lower_wick_atr,
+        round50_dist_atr,
+        session_cycle,
     ])
 
     # Triple-Barrier Labeling for bars [25 .. n - horizon - 1]
@@ -418,7 +444,8 @@ def run_ml_signal_ensemble(candles: List[Candle], spread_usd: float = 0.30) -> D
 
     # Cost-adjusted Expected Value (in R multiples)
     # Using ATR-based 1.5R target vs 1.0R stop minus ~0.04R spread/slippage drag
-    cost_r = 0.04 if spread_usd <= 0.50 else 0.07
+    slippage_usd = 0.35
+    cost_r = round(min(0.35, 0.03 + (float(spread_usd) + slippage_usd) * 0.04), 3)
     ev_long_r = round((p_ens_up * pt_mult) - ((1.0 - p_ens_up) * sl_mult) - cost_r, 3)
     ev_short_r = round(((1.0 - p_ens_up) * pt_mult) - (p_ens_up * sl_mult) - cost_r, 3)
 
@@ -454,8 +481,55 @@ def run_ml_signal_ensemble(candles: List[Candle], spread_usd: float = 0.30) -> D
         for i in top_idx
     ]
 
+    # Layer 1 Regime Metrics (R/S Hurst Exponent + ATR Volatility Percentile)
+    c_arr = np.array([c.close for c in candles], dtype=float)
+    log_r = np.diff(np.log(np.maximum(c_arr[-90:], 1e-6)))
+    hurst_h = 0.50
+    if len(log_r) >= 24:
+        rs_vals = []
+        for lag in (4, 8, 16, 24):
+            chunks = len(log_r) // lag
+            if chunks < 2:
+                continue
+            rs_c = []
+            for k in range(chunks):
+                seg = log_r[k * lag : (k + 1) * lag]
+                dev = np.cumsum(seg - np.mean(seg))
+                r_span = float(np.max(dev) - np.min(dev))
+                s_val = float(np.std(seg))
+                if s_val > 1e-9 and r_span > 0:
+                    rs_c.append(r_span / s_val)
+            if rs_c:
+                rs_vals.append((np.log(lag), np.log(np.mean(rs_c))))
+        if len(rs_vals) >= 2:
+            xs = np.array([v[0] for v in rs_vals])
+            ys = np.array([v[1] for v in rs_vals])
+            hurst_h = round(float(np.clip(np.polyfit(xs, ys, 1)[0], 0.20, 0.85)), 3)
+
+    tr_all = np.maximum(np.array([c.high - c.low for c in candles[-60:]], dtype=float), 0.1)
+    tr_now = float(tr_all[-1]) if len(tr_all) else 1.0
+    atr_pctile = round(float(np.mean(tr_all <= tr_now) * 100.0), 1)
+    if atr_pctile >= 85.0:
+        regime_class = "HIGH_VOL_SHOCK"
+    elif hurst_h >= 0.54:
+        regime_class = "TRENDING"
+    elif hurst_h <= 0.46:
+        regime_class = "MEAN_REVERTING"
+    else:
+        regime_class = "TRANSITIONAL"
+
     return {
         "available": True,
+        "hurst_exponent": hurst_h,
+        "atr_percentile": atr_pctile,
+        "regime_class": regime_class,
+        "cost_drag_r": cost_r,
+        "gold_features_live": {
+            "upper_wick_atr": round(float(X_all[-1, 12]), 2),
+            "lower_wick_atr": round(float(X_all[-1, 13]), 2),
+            "round50_dist_atr": round(float(X_all[-1, 14]), 2),
+            "session_cycle": round(float(X_all[-1, 15]), 2),
+        },
         "methodology": f"Triple-Barrier (+{pt_mult}x/-{sl_mult}x ATR, H={horizon}) • Purged Walk-Forward ({tr_end} train / {horizon} purge / {te_end - te_start} OOS bars)",
         "ensemble_bias": ens_bias,
         "prob_up_pct": round(p_ens_up * 100.0, 1),

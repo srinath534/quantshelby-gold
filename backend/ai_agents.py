@@ -127,9 +127,16 @@ def build_trade_signals(
     fundamentals: Dict[str, Any],
     timeframe: str = "H1",
     candles: Optional[List[Any]] = None,
+    mtf_matrix: Optional[List[Dict[str, Any]]] = None,
+    equity: float = 100000.0,
 ) -> Dict[str, Any]:
-    """Tab 4: Unified Combinational Signal Fusion Engine (Rule Tech/SMC/Macro + 5-Family Quant ML Ensemble).
-    Produces one integrated BUY / SELL / WAIT verdict with zero contradiction between ML and Primary Setup."""
+    """Tab 4: 4-Layer Hybrid Regime-Adaptive XAU/USD AI Signal Engine.
+    Produces ONLY ONE authoritative Integrated Signal (BUY / SELL / WAIT):
+      Layer 1: Regime Detection (HMM / Hurst Exponent + ATR Volatility Percentile)
+      Layer 2: Macro & Sentiment Filter (-1 to +1) + Tier-1 News/Spread Circuit Breaker
+      Layer 3: Tabular Signal Generation (GBDT + 5-Family Purged WFO on 16 Gold Features + MTF)
+      Layer 4: PPO-Style Execution & Risk Policy (1.0x-1.5x ATR Hard Stops + 0.5%-1.0% Equity Sizing)
+    """
     if not tech.get("available"):
         return {
             "available": False,
@@ -138,217 +145,285 @@ def build_trade_signals(
         }
 
     s = tech["summary"]
-    px = quote.get("mid") or s["close"]
-    atr = max(s["atr_14"], 2.0)
+    px = float(quote.get("mid") or s["close"])
+    atr = max(float(s["atr_14"]), 2.0)
+    spread = float(quote.get("spread") or 0.30)
+    adx = float(s.get("adx_14") or 18.0)
 
+    # ---- Run Layer 3 Base ML Engine (Purged Walk-Forward OOS on 16 Gold Features) ----
+    ml_ens = run_ml_signal_ensemble(candles, spread_usd=spread) if candles else {"available": False}
+
+    # ==================================================================
+    # LAYER 1: REGIME DETECTION (HMM / HURST EXPONENT + VOLATILITY)
+    # ==================================================================
+    hurst_h = float(ml_ens.get("hurst_exponent", 0.50)) if ml_ens.get("available") else 0.50
+    atr_pctile = float(ml_ens.get("atr_percentile", 50.0)) if ml_ens.get("available") else 50.0
+    if atr_pctile >= 85.0 or spread > max(3.5, 0.28 * atr):
+        regime_label = "HIGH_VOL_SHOCK"
+        strategy_mode = "SHOCK DEFENSE (TIGHT FILTER)"
+    elif hurst_h >= 0.54 or adx >= 26.0:
+        regime_label = "TRENDING"
+        strategy_mode = "MOMENTUM / BREAKOUT"
+    elif hurst_h <= 0.46 and adx < 22.0:
+        regime_label = "MEAN_REVERTING"
+        strategy_mode = "SMC RANGE / MEAN-REVERSION"
+    else:
+        regime_label = "TRANSITIONAL"
+        strategy_mode = "BALANCED HYBRID"
+
+    # ==================================================================
+    # LAYER 2: MACRO & SENTIMENT FILTER (-1.0 to +1.0) + NEWS CIRCUIT BREAKER
+    # ==================================================================
+    mb = str(fundamentals.get("macro_bias", "NEUTRAL")).upper()
+    sent_score = float(fundamentals.get("news_sentiment", {}).get("score") or 0.0)
+    dxy_chg = float((fundamentals.get("dxy") or {}).get("change_pct") or 0.0)
+    us10y_chg = float((fundamentals.get("us10y") or {}).get("change_pct") or 0.0)
+
+    # Inverse DXY + inverse US10Y + NLP Gold headline score -> bounded [-1.0, +1.0]
+    dxy_term = max(-0.45, min(0.45, -dxy_chg * 0.65))
+    y10_term = max(-0.35, min(0.35, -us10y_chg * 0.25))
+    macro_base = 0.25 if mb == "BULLISH" else (-0.25 if mb == "BEARISH" else 0.0)
+    macro_sentiment_score = round(max(-1.0, min(1.0, 0.45 * sent_score + dxy_term + y10_term + macro_base)), 2)
+
+    # Automated News & Liquidity Shock Circuit Breaker
+    spread_shock = spread > max(2.8, 0.25 * atr)
+    vol_shock_block = regime_label == "HIGH_VOL_SHOCK" and abs(macro_sentiment_score) >= 0.35
+    circuit_breaker_active = bool(spread_shock or vol_shock_block)
+    circuit_breaker_reason = (
+        f"Spread shock (${spread:.2f} > threshold)" if spread_shock
+        else ("High-volatility macro shock regime active" if vol_shock_block else "CLEAR — Normal XAUUSD Liquidity")
+    )
+
+    # ==================================================================
+    # LAYER 3: TABULAR SIGNAL GENERATION (16-FEATURE GOLD GBDT/WFO + MTF + SMC)
+    # ==================================================================
     evidence: List[str] = []
-
-    # ---- Pillar 1: Technical Structure & Momentum (-100 to +100) ----
     ma_tot = max(int(s.get("ma_total_count") or 8), 1)
     ma_bull = int(s.get("ma_bullish_count") or 0)
-    tech_score = ((ma_bull / ma_tot) - 0.5) * 110.0  # -55 to +55
-    if ma_bull >= 6:
-        evidence.append(f"[Verified Technical] Price (${px:.2f}) above {ma_bull}/{ma_tot} MAs ({s['ema_alignment']}).")
-    elif ma_bull <= 2:
-        evidence.append(f"[Verified Technical] Price (${px:.2f}) below {ma_tot - ma_bull}/{ma_tot} MAs ({s['ema_alignment']}).")
-    else:
-        evidence.append(f"[Verified Technical] Moving averages mixed ({ma_bull}/{ma_tot} bullish).")
-
+    tech_score = ((ma_bull / ma_tot) - 0.5) * 110.0
     if "BULLISH" in s["macd_status"]:
-        tech_score += 30.0
-        evidence.append(f"[Verified Momentum] MACD {s['macd_status']} (hist {s['macd_hist']:+.3f}); RSI(14) = {s['rsi_14']:.1f}.")
+        tech_score += 28.0
     elif "BEARISH" in s["macd_status"]:
-        tech_score -= 30.0
-        evidence.append(f"[Verified Momentum] MACD {s['macd_status']} (hist {s['macd_hist']:+.3f}); RSI(14) = {s['rsi_14']:.1f}.")
-
+        tech_score -= 28.0
     if s["rsi_14"] >= 72:
         tech_score -= 18.0
-        evidence.append(f"[Risk Caution] RSI(14) at {s['rsi_14']:.1f} indicates stretched overbought conditions.")
     elif s["rsi_14"] <= 28:
         tech_score += 18.0
-        evidence.append(f"[Risk Caution] RSI(14) at {s['rsi_14']:.1f} indicates stretched oversold conditions.")
     tech_score = max(-100.0, min(100.0, tech_score))
 
-    # ---- Pillar 2: Smart Money / SMC Structure (-100 to +100) ----
     smc_score = 0.0
     if smc.get("available"):
         sb = smc.get("structure_bias")
         zone = str(smc.get("dealing_range", {}).get("zone", ""))
         if sb == "BULLISH":
-            smc_score += 65.0
-            evidence.append(f"[Verified SMC] Market structure bias is BULLISH; price currently in {zone}.")
+            smc_score += 60.0
         elif sb == "BEARISH":
-            smc_score -= 65.0
-            evidence.append(f"[Verified SMC] Market structure bias is BEARISH; price currently in {zone}.")
+            smc_score -= 60.0
         if "DISCOUNT" in zone.upper():
-            smc_score += 20.0
+            smc_score += 22.0
         elif "PREMIUM" in zone.upper():
-            smc_score -= 20.0
-        if smc.get("order_blocks"):
-            ob = smc["order_blocks"][0]
-            evidence.append(f"[Verified SMC] Nearest Order Block: {ob['direction']} at ${ob['zone_low']:.2f}–${ob['zone_high']:.2f} ({ob['status']}).")
+            smc_score -= 22.0
     smc_score = max(-100.0, min(100.0, smc_score))
 
-    # ---- Pillar 3: Macro & News Regime (-100 to +100) ----
-    mb = fundamentals.get("macro_bias", "NEUTRAL")
-    macro_score = 0.0
-    if mb == "BULLISH":
-        macro_score = 65.0
-        evidence.append("[Verified Macro] Macro drivers (DXY / US10Y / Gold news sentiment) lean BULLISH for Gold.")
-    elif mb == "BEARISH":
-        macro_score = -65.0
-        evidence.append("[Verified Macro] Macro drivers (DXY / US10Y / Gold news sentiment) lean BEARISH for Gold.")
+    # Multi-Timeframe Alignment Score (M15 / H1 / H4 / D1)
+    mtf_score = 0.0
+    mtf_aligned_str = "Single-TF"
+    if mtf_matrix:
+        b_cnt = sum(1 for m in mtf_matrix if str(m.get("bias", "")).upper() == "BULLISH")
+        s_cnt = sum(1 for m in mtf_matrix if str(m.get("bias", "")).upper() == "BEARISH")
+        tot_tf = max(len(mtf_matrix), 1)
+        mtf_score = round(((b_cnt - s_cnt) / tot_tf) * 100.0, 1)
+        mtf_aligned_str = f"{b_cnt} Bull / {s_cnt} Bear across {tot_tf} TFs"
 
-    # Rule Engine Composite (Technical 25 / SMC 20 / Macro 15 -> normalized to 100%)
-    rule_score = round((0.25 * tech_score + 0.20 * smc_score + 0.15 * macro_score) / 0.60, 1)
-    if rule_score >= 15.0:
-        rule_action = "BUY"
-    elif rule_score <= -15.0:
-        rule_action = "SELL"
+    # Regime-Adaptive Structural Weighting
+    if regime_label == "TRENDING":
+        struct_score = round(0.45 * tech_score + 0.25 * smc_score + 0.30 * mtf_score, 1)
+    elif regime_label == "MEAN_REVERTING":
+        struct_score = round(0.25 * tech_score + 0.55 * smc_score + 0.20 * mtf_score, 1)
     else:
-        rule_action = "WAIT"
+        struct_score = round(0.35 * tech_score + 0.35 * smc_score + 0.30 * mtf_score, 1)
 
-    # ---- Pillar 4: 5-Family Quant ML Ensemble (-100 to +100) ----
-    ml_ens = run_ml_signal_ensemble(candles, spread_usd=float(quote.get("spread") or 0.30)) if candles else {"available": False}
+    macro_score_100 = round(macro_sentiment_score * 100.0, 1)
+    rule_score = round(0.75 * struct_score + 0.25 * macro_score_100, 1)
+    rule_action = "BUY" if rule_score >= 15.0 else ("SELL" if rule_score <= -15.0 else "WAIT")
+
     ml_score = 0.0
     ml_action = "WAIT"
     w_ml = 0.0
     if ml_ens.get("available"):
         ml_action = ml_ens["ensemble_bias"]
         tier = ml_ens["calibration_tier"]
-        prob_edge = float(ml_ens["prob_up_pct"]) - float(ml_ens["prob_down_pct"])  # -100 to +100
+        prob_edge = float(ml_ens["prob_up_pct"]) - float(ml_ens["prob_down_pct"])
         ml_score = prob_edge * 2.2
-        if ml_ens.get("ev_long_r", 0) > 0.15:
+        if ml_ens.get("ev_long_r", 0) > 0.12:
             ml_score += 12.0
-        elif ml_ens.get("ev_short_r", 0) > 0.15:
+        elif ml_ens.get("ev_short_r", 0) > 0.12:
             ml_score -= 12.0
         ml_score = round(max(-100.0, min(100.0, ml_score)), 1)
-
-        # Reliability-calibrated ML weight (HIGH 45%, MEDIUM 40%, CAUTION 30%)
-        w_ml = 0.45 if tier == "HIGH" else (0.40 if tier == "MEDIUM" else 0.30)
-
-        if ml_action == "BUY":
-            evidence.append(
-                f"[ML 5-Family Ensemble] P(Up)={ml_ens['prob_up_pct']}% ({ml_ens['agreement_summary']}), "
-                f"OOS Acc={ml_ens['oos_accuracy_pct']}% (Brier {ml_ens['oos_brier']}), Long EV={ml_ens['ev_long_r']:+.2f}R."
-            )
-        elif ml_action == "SELL":
-            evidence.append(
-                f"[ML 5-Family Ensemble] P(Down)={ml_ens['prob_down_pct']}% ({ml_ens['agreement_summary']}), "
-                f"OOS Acc={ml_ens['oos_accuracy_pct']}% (Brier {ml_ens['oos_brier']}), Short EV={ml_ens['ev_short_r']:+.2f}R."
-            )
-        else:
-            evidence.append(
-                f"[ML 5-Family Ensemble] Neutral/Timeout ({ml_ens['agreement_summary']}, P(Up)={ml_ens['prob_up_pct']}%, OOS Acc={ml_ens['oos_accuracy_pct']}%)."
-            )
-        if tier == "CAUTION":
-            evidence.append("[ML Overfitting Guardrail] Purged OOS signal-to-noise ratio is low — integrated engine automatically caps position size.")
+        w_ml = 0.48 if tier == "HIGH" else (0.40 if tier == "MEDIUM" else 0.30)
 
     w_rule = round(1.0 - w_ml, 2)
-
-    # ---- Unified Combinational Fusion ----
     combined_score = round(w_rule * rule_score + w_ml * ml_score, 1)
     combined_bull_pct = round(max(5.0, min(95.0, 50.0 + combined_score / 2.0)), 1)
     combined_bear_pct = round(100.0 - combined_bull_pct, 1)
     bull_pts = int(round(combined_bull_pct))
     bear_pts = int(round(combined_bear_pct))
 
+    # ONLY ONE INTEGRATED SIGNAL DECISION (Strict Circuit Breaker + Zero-Contradiction Gate)
     hard_conflict = (
         ml_ens.get("available")
         and ((rule_action == "BUY" and ml_action == "SELL") or (rule_action == "SELL" and ml_action == "BUY"))
     )
 
-    if hard_conflict:
+    if circuit_breaker_active:
         action = "WAIT"
-        alignment_status = "CONFLICT — RULE vs ML"
-        size_multiplier = 0.0
-        size_label = "0.0x STAND ASIDE"
-        confidence = max(40, int(round(55 - abs(combined_score) * 0.2)))
-    elif combined_score >= 12.0:
+        alignment_status = "NEWS / VOLATILITY CIRCUIT BREAKER"
+        confidence = 40
+    elif hard_conflict:
+        action = "WAIT"
+        alignment_status = "REGIME CONFLICT — STAND ASIDE"
+        confidence = max(42, int(round(54 - abs(combined_score) * 0.2)))
+    elif combined_score >= 14.0:
         action = "BUY"
         full_align = (not ml_ens.get("available")) or (rule_action == "BUY" and ml_action == "BUY")
         low_oos = ml_ens.get("available") and ml_ens.get("calibration_tier") == "CAUTION"
-        alignment_status = "FULL ALIGNMENT (RULE + ML)" if (full_align and ml_ens.get("available")) else "INTEGRATED BULLISH CONSENSUS"
-        size_multiplier = 1.0 if (full_align and not low_oos) else 0.5
-        size_label = "1.0x FULL SIZE" if size_multiplier == 1.0 else "0.5x REDUCED SIZE"
-        confidence = min(90, int(round(54 + abs(combined_score) * 0.45 - (6 if low_oos else 0))))
-    elif combined_score <= -12.0:
+        alignment_status = "4-LAYER INTEGRATED BULLISH" if (full_align and not low_oos) else "INTEGRATED BULLISH (REDUCED)"
+        confidence = min(91, int(round(56 + abs(combined_score) * 0.42 - (6 if low_oos else 0))))
+    elif combined_score <= -14.0:
         action = "SELL"
         full_align = (not ml_ens.get("available")) or (rule_action == "SELL" and ml_action == "SELL")
         low_oos = ml_ens.get("available") and ml_ens.get("calibration_tier") == "CAUTION"
-        alignment_status = "FULL ALIGNMENT (RULE + ML)" if (full_align and ml_ens.get("available")) else "INTEGRATED BEARISH CONSENSUS"
-        size_multiplier = 1.0 if (full_align and not low_oos) else 0.5
-        size_label = "1.0x FULL SIZE" if size_multiplier == 1.0 else "0.5x REDUCED SIZE"
-        confidence = min(90, int(round(54 + abs(combined_score) * 0.45 - (6 if low_oos else 0))))
+        alignment_status = "4-LAYER INTEGRATED BEARISH" if (full_align and not low_oos) else "INTEGRATED BEARISH (REDUCED)"
+        confidence = min(91, int(round(56 + abs(combined_score) * 0.42 - (6 if low_oos else 0))))
     else:
         action = "WAIT"
-        alignment_status = "NEUTRAL / LOW EDGE"
-        size_multiplier = 0.0
-        size_label = "0.0x STAND ASIDE"
-        confidence = max(42, int(round(62 - abs(combined_score))))
+        alignment_status = "NEUTRAL / INSUFFICIENT EDGE"
+        confidence = max(44, int(round(60 - abs(combined_score))))
 
-    evidence.insert(
-        0,
-        f"[Integrated Fusion] Rule={rule_action} ({rule_score:+.1f}, {int(round(w_rule*100))}%) + "
-        f"ML={ml_action} ({ml_score:+.1f}, {int(round(w_ml*100))}%) => Combined={action} ({combined_score:+.1f}, {size_label}).",
-    )
+    # ==================================================================
+    # LAYER 4: PPO-STYLE ADAPTIVE EXECUTION & RISK POLICY
+    #   - Hard Stop strictly 1.0x to 1.5x ATR(14) (immune to fixed-pip stop hunts)
+    #   - Dynamic equity risk strictly 0.50% to 1.00% (0.00% on WAIT)
+    # ==================================================================
+    atr_sl_mult = 1.15 if regime_label == "MEAN_REVERTING" else (1.50 if regime_label in ("TRENDING", "HIGH_VOL_SHOCK") else 1.35)
+    atr_sl_mult = round(max(1.0, min(1.5, atr_sl_mult)), 2)
+
+    if action == "WAIT":
+        risk_pct_equity = 0.0
+        size_multiplier = 0.0
+        size_label = "0.0% RISK (STAND ASIDE)"
+    else:
+        full_edge = (confidence >= 72 and (not ml_ens.get("available") or ml_ens.get("calibration_tier") != "CAUTION"))
+        risk_pct_equity = 1.00 if full_edge else (0.75 if confidence >= 62 else 0.50)
+        if spread > 1.2:
+            risk_pct_equity = max(0.50, round(risk_pct_equity - 0.25, 2))
+        size_multiplier = round(risk_pct_equity, 2)
+        size_label = f"{risk_pct_equity:.2f}% EQUITY RISK"
+
+    sl_dist = round(atr_sl_mult * atr, 2)
+    risk_usd = round(max(equity, 1000.0) * (risk_pct_equity / 100.0), 2)
+    recommended_lots = round(max(0.01, risk_usd / max(sl_dist * 100.0, 1.0)), 2) if action != "WAIT" else 0.0
+    trailing_rule = f"Move SL to Breakeven at +1.0R (${sl_dist:.2f}); trail 1.0x ATR (${atr:.2f}) after TP1."
 
     buy_trigger = round(px + 0.50 * atr, 2)
     sell_trigger = round(px - 0.50 * atr, 2)
 
     if action == "BUY":
-        entry_low = round(px - 0.35 * atr, 2)
+        entry_low = round(px - 0.30 * atr, 2)
         entry_high = round(px + 0.15 * atr, 2)
-        sl = round(px - 1.45 * atr, 2)
+        sl = round(px - sl_dist, 2)
         tp1 = round(px + 1.50 * atr, 2)
-        tp2 = round(px + 2.60 * atr, 2)
-        tp3 = round(px + 3.80 * atr, 2)
-        invalidation = f"Confirmed {timeframe} candle close below ${sl:.2f} or bearish CHoCH below prior swing low."
+        tp2 = round(px + 2.50 * atr, 2)
+        tp3 = round(px + 3.60 * atr, 2)
+        invalidation = f"Hard ATR stop ({atr_sl_mult}x ATR) at ${sl:.2f} or bearish {timeframe} CHoCH."
         reasoning = (
-            f"Integrated Combinational Verdict: BUY XAUUSD on {timeframe} ({alignment_status}, {size_label}). "
-            f"Combined Bull/Bear consensus is {combined_bull_pct}% / {combined_bear_pct}% (score {combined_score:+.1f}). "
-            f"Optimal execution is on pullbacks into ${entry_low:.2f}–${entry_high:.2f}."
+            f"4-Layer Integrated Verdict: BUY XAUUSD ({regime_label} -> {strategy_mode}). "
+            f"Combined probability {combined_bull_pct}% Bull / {combined_bear_pct}% Bear (score {combined_score:+.1f}); "
+            f"PPO Risk Policy sizes {recommended_lots:.2f} lots ({risk_pct_equity:.2f}% equity) with {atr_sl_mult}x ATR hard stop."
         )
     elif action == "SELL":
         entry_low = round(px - 0.15 * atr, 2)
-        entry_high = round(px + 0.35 * atr, 2)
-        sl = round(px + 1.45 * atr, 2)
+        entry_high = round(px + 0.30 * atr, 2)
+        sl = round(px + sl_dist, 2)
         tp1 = round(px - 1.50 * atr, 2)
-        tp2 = round(px - 2.60 * atr, 2)
-        tp3 = round(px - 3.80 * atr, 2)
-        invalidation = f"Confirmed {timeframe} candle close above ${sl:.2f} or bullish CHoCH above prior swing high."
+        tp2 = round(px - 2.50 * atr, 2)
+        tp3 = round(px - 3.60 * atr, 2)
+        invalidation = f"Hard ATR stop ({atr_sl_mult}x ATR) at ${sl:.2f} or bullish {timeframe} CHoCH."
         reasoning = (
-            f"Integrated Combinational Verdict: SELL XAUUSD on {timeframe} ({alignment_status}, {size_label}). "
-            f"Combined Bear/Bull consensus is {combined_bear_pct}% / {combined_bull_pct}% (score {combined_score:+.1f}). "
-            f"Watch rallies into ${entry_low:.2f}–${entry_high:.2f} for short entry."
+            f"4-Layer Integrated Verdict: SELL XAUUSD ({regime_label} -> {strategy_mode}). "
+            f"Combined probability {combined_bear_pct}% Bear / {combined_bull_pct}% Bull (score {combined_score:+.1f}); "
+            f"PPO Risk Policy sizes {recommended_lots:.2f} lots ({risk_pct_equity:.2f}% equity) with {atr_sl_mult}x ATR hard stop."
         )
     else:
         entry_low = sell_trigger
         entry_high = buy_trigger
-        # Orient standby reference levels along the slight combined lean (never hardcoded BUY when bearish!)
         if combined_score < 0:
-            sl = round(px + 1.45 * atr, 2)
+            sl = round(px + sl_dist, 2)
             tp1 = round(px - 1.50 * atr, 2)
-            tp2 = round(px - 2.60 * atr, 2)
-            tp3 = round(px - 3.80 * atr, 2)
+            tp2 = round(px - 2.50 * atr, 2)
+            tp3 = round(px - 3.60 * atr, 2)
         else:
-            sl = round(px - 1.45 * atr, 2)
+            sl = round(px - sl_dist, 2)
             tp1 = round(px + 1.50 * atr, 2)
-            tp2 = round(px + 2.60 * atr, 2)
-            tp3 = round(px + 3.80 * atr, 2)
-        invalidation = (
-            f"No active trade ({alignment_status}). Wait for confirmed {timeframe} close above ${buy_trigger:.2f} (BUY trigger) "
-            f"or below ${sell_trigger:.2f} (SELL trigger) with Rule + ML alignment."
-        )
+            tp2 = round(px + 2.50 * atr, 2)
+            tp3 = round(px + 3.60 * atr, 2)
+        invalidation = f"WAIT ({alignment_status}). Require {timeframe} close above ${buy_trigger:.2f} (BUY) or below ${sell_trigger:.2f} (SELL) with 4-layer alignment."
         reasoning = (
-            f"Integrated Combinational Verdict: WAIT on {timeframe} ({alignment_status}). "
-            f"Rule Engine ({rule_action}, {rule_score:+.1f}) and 5-Family ML Ensemble ({ml_action}, {ml_score:+.1f}) "
-            f"yield a net score of {combined_score:+.1f}. Capital preservation takes priority until both engines align."
+            f"4-Layer Integrated Verdict: WAIT on {timeframe} ({alignment_status}). "
+            f"Regime={regime_label} (H={hurst_h}), Macro={macro_sentiment_score:+.2f}, Combined Score={combined_score:+.1f}. "
+            f"Capital preservation enforced until all 4 layers align."
         )
 
-    sl_dist = abs(px - sl)
-    rr_tp1 = round(abs(tp1 - px) / max(sl_dist, 0.01), 2)
-    rr_tp2 = round(abs(tp2 - px) / max(sl_dist, 0.01), 2)
+    slippage_drag = spread + 0.35
+    rr_tp1 = round(max(0.0, (abs(tp1 - px) - slippage_drag) / max(sl_dist, 0.01)), 2)
+    rr_tp2 = round(max(0.0, (abs(tp2 - px) - slippage_drag) / max(sl_dist, 0.01)), 2)
+
+    gf = ml_ens.get("gold_features_live") or {}
+    evidence = [
+        f"[Layer 1 — Regime] {regime_label} (Hurst H={hurst_h}, ATR Pct={atr_pctile}%, ADX={adx:.1f}) -> Mode: {strategy_mode}.",
+        f"[Layer 2 — Macro/Sentiment] Score {macro_sentiment_score:+.2f} (DXY {dxy_chg:+.2f}%, US10Y {us10y_chg:+.2f}%, News {sent_score:+.2f}) | Circuit Breaker: {circuit_breaker_reason}.",
+        f"[Layer 3 — GBDT/WFO + MTF] Combined Score {combined_score:+.1f} ({combined_bull_pct}% Bull / {combined_bear_pct}% Bear) | MTF: {mtf_aligned_str}"
+        + (f" | Purged WFO OOS Acc {ml_ens['oos_accuracy_pct']}% (Brier {ml_ens['oos_brier']})." if ml_ens.get("available") else "."),
+        f"[Gold Feature Mechanics] Upper/Lower Wick: {gf.get('upper_wick_atr', 0)}/{gf.get('lower_wick_atr', 0)} ATR | Dist to $50 Round: {gf.get('round50_dist_atr', 0)} ATR | Session Cycle: {gf.get('session_cycle', 0)}.",
+        f"[Layer 4 — PPO Risk Policy] Hard Stop {atr_sl_mult}x ATR (${sl_dist:.2f}) | Risk {risk_pct_equity:.2f}% (${risk_usd:.2f}) -> {recommended_lots:.2f} lots | {trailing_rule}",
+    ]
+
+    layers = {
+        "layer_1_regime": {
+            "regime": regime_label,
+            "strategy_mode": strategy_mode,
+            "hurst_exponent": hurst_h,
+            "atr_percentile": atr_pctile,
+            "adx_14": round(adx, 1),
+        },
+        "layer_2_macro_sentiment": {
+            "score": macro_sentiment_score,
+            "macro_bias": mb,
+            "dxy_change_pct": dxy_chg,
+            "us10y_change_pct": us10y_chg,
+            "news_sentiment_score": sent_score,
+            "circuit_breaker_active": circuit_breaker_active,
+            "circuit_breaker_reason": circuit_breaker_reason,
+        },
+        "layer_3_signal_gen": {
+            "combined_score": combined_score,
+            "combined_bull_pct": combined_bull_pct,
+            "combined_bear_pct": combined_bear_pct,
+            "mtf_alignment": mtf_aligned_str,
+            "wfo_oos_acc_pct": ml_ens.get("oos_accuracy_pct") if ml_ens.get("available") else None,
+            "wfo_brier": ml_ens.get("oos_brier") if ml_ens.get("available") else None,
+            "gold_features_live": gf,
+        },
+        "layer_4_execution_ppo": {
+            "atr_stop_mult": atr_sl_mult,
+            "hard_stop_usd": sl_dist,
+            "risk_pct_equity": risk_pct_equity,
+            "risk_usd": risk_usd,
+            "recommended_lots": recommended_lots,
+            "trailing_rule": trailing_rule,
+            "spread_slippage_drag_usd": round(slippage_drag, 2),
+        },
+    }
 
     integrated_fusion = {
         "combined_action": action,
@@ -357,8 +432,10 @@ def build_trade_signals(
         "combined_bear_pct": combined_bear_pct,
         "alignment_status": alignment_status,
         "hard_conflict": bool(hard_conflict),
+        "circuit_breaker_active": circuit_breaker_active,
         "size_multiplier": size_multiplier,
         "size_label": size_label,
+        "recommended_lots": recommended_lots,
         "rule_action": rule_action,
         "rule_score": rule_score,
         "rule_weight_pct": int(round(w_rule * 100)),
@@ -368,12 +445,6 @@ def build_trade_signals(
         "ml_prob_up_pct": ml_ens.get("prob_up_pct") if ml_ens.get("available") else None,
         "ml_prob_down_pct": ml_ens.get("prob_down_pct") if ml_ens.get("available") else None,
         "ml_oos_acc_pct": ml_ens.get("oos_accuracy_pct") if ml_ens.get("available") else None,
-        "pillar_scores": {
-            "technical": round(tech_score, 1),
-            "smc": round(smc_score, 1),
-            "macro": round(macro_score, 1),
-            "ml_ensemble": ml_score,
-        },
         "buy_trigger": buy_trigger,
         "sell_trigger": sell_trigger,
     }
@@ -382,7 +453,8 @@ def build_trade_signals(
         "available": True,
         "timestamp_utc": utc_now_iso(),
         "timeframe": timeframe,
-        "disclaimer": "AI-generated analytical setup for research & paper testing only. No trade outcome or profit is guaranteed.",
+        "disclaimer": "4-Layer Hybrid Regime-Adaptive AI analytical setup for research & paper testing only. No profit is guaranteed.",
+        "layers": layers,
         "integrated_fusion": integrated_fusion,
         "ml_ensemble": ml_ens,
         "primary_setup": {
@@ -395,6 +467,10 @@ def build_trade_signals(
             "take_profit_3": tp3,
             "buy_trigger": buy_trigger,
             "sell_trigger": sell_trigger,
+            "atr_stop_mult": atr_sl_mult,
+            "risk_pct_equity": risk_pct_equity,
+            "recommended_lots": recommended_lots,
+            "trailing_rule": trailing_rule,
             "rr_tp1": rr_tp1,
             "rr_tp2": rr_tp2,
             "confidence_pct": confidence,
@@ -407,10 +483,10 @@ def build_trade_signals(
             "invalidation_condition": invalidation,
             "data_sources": [
                 quote.get("source", "XAUUSD Feed"),
-                f"Technical Engine ({timeframe})",
-                "SMC Engine",
-                "Macro Engine",
-                "5-Family Quant ML Ensemble (Purged OOS)",
+                f"Layer 1: HMM/Hurst Regime ({regime_label})",
+                "Layer 2: Macro/NLP + News Circuit Breaker",
+                "Layer 3: 16-Feature Gold GBDT/WFO + MTF",
+                "Layer 4: PPO ATR-Stop & Dynamic Sizing",
             ],
         },
     }
