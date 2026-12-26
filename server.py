@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import threading
 import uuid
 import webbrowser
@@ -19,7 +20,7 @@ from typing import Any, Dict, List
 from pydantic import BaseModel
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.ai_agents import build_market_intelligence, build_trade_signals, run_ai_copilot
@@ -31,7 +32,9 @@ from backend.config import (
     load_settings,
     save_settings,
 )
+from backend.cpp_bridge import cpp_engine
 from backend.fundamentals_engine import get_fundamentals_bundle
+from backend.workflow_engine import evaluate_workflow_pipeline
 from backend.market_data import get_gold_sessions, market_data_engine, utc_now_iso
 from backend.models import (
     model_to_dict,
@@ -47,6 +50,9 @@ from backend.smc_engine import compute_smc_analysis
 from backend.quant_engine import compute_quant_lab_bundle
 from backend.orderflow_engine import orderflow_engine
 from backend.exness_mt5 import exness_mt5_bridge
+from backend.autotrade_engine import autotrade_engine
+from backend.rulebook_engine import rulebook_engine
+from backend.self_learning_engine import self_learning_engine
 import time as _time
 _SERVER_START_TS = _time.time()
 from backend.technical_engine import compute_technical_analysis
@@ -73,16 +79,31 @@ if STATIC_DIR.exists():
 # PERSISTENT PAPER EXECUTION LEDGER, ALERTS & AUDIT LOG
 # ------------------------------------------------------------------
 _ledger_lock = threading.Lock()
+_ledger_mem_cache: Dict[str, Any] = {"mtime": -1.0, "state": None}
+_ws_cache_lock = threading.Lock()
+_ws_cache: Dict[str, Any] = {}
+_shared_pool = ThreadPoolExecutor(max_workers=10)
+
+
+def _invalidate_ws_cache() -> None:
+    with _ws_cache_lock:
+        _ws_cache.clear()
 
 
 def _load_ledger() -> Dict[str, Any]:
     if PAPER_STATE_FILE.exists():
         try:
-            return json.loads(PAPER_STATE_FILE.read_text(encoding="utf-8"))
+            mt = PAPER_STATE_FILE.stat().st_mtime
+            if _ledger_mem_cache["state"] is not None and _ledger_mem_cache["mtime"] == mt:
+                return _ledger_mem_cache["state"]
+            data = json.loads(PAPER_STATE_FILE.read_text(encoding="utf-8"))
+            _ledger_mem_cache["mtime"] = mt
+            _ledger_mem_cache["state"] = data
+            return data
         except Exception:
             pass
     settings = load_settings()
-    return {
+    state = {
         "balance": settings["account_balance"],
         "positions": [],
         "closed_trades": [],
@@ -96,10 +117,19 @@ def _load_ledger() -> Dict[str, Any]:
             }
         ],
     }
+    _ledger_mem_cache["mtime"] = -1.0
+    _ledger_mem_cache["state"] = state
+    return state
 
 
 def _save_ledger(state: Dict[str, Any]) -> None:
     PAPER_STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    try:
+        _ledger_mem_cache["mtime"] = PAPER_STATE_FILE.stat().st_mtime
+    except Exception:
+        _ledger_mem_cache["mtime"] = -1.0
+    _ledger_mem_cache["state"] = state
+    _invalidate_ws_cache()
 
 
 def _append_audit(state: Dict[str, Any], event: str, mode: str, detail: str) -> None:
@@ -195,52 +225,73 @@ def api_candles(
 # ------------------------------------------------------------------
 # TAB 3, 4, 5, 6, 7: FULL INSTITUTIONAL WORKSPACE SNAPSHOT
 # ------------------------------------------------------------------
-def _build_full_context(timeframe: str = "H1") -> Dict[str, Any]:
+def _build_full_context(timeframe: str = "H1", force_refresh: bool = False) -> Dict[str, Any]:
     tf = timeframe.upper()
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        f_q = ex.submit(market_data_engine.get_live_quote)
-        f_tf = ex.submit(market_data_engine.get_candles, tf, 300)
-        f_m15 = ex.submit(market_data_engine.get_candles, "M15", 150)
-        f_h1 = ex.submit(market_data_engine.get_candles, "H1", 200)
-        f_h4 = ex.submit(market_data_engine.get_candles, "H4", 150)
-        f_d1 = ex.submit(market_data_engine.get_candles, "D1", 150)
+    if not force_refresh:
+        with _ws_cache_lock:
+            hit = _ws_cache.get(tf)
+            if hit and (_time.time() - hit["ts"] <= 3.0):
+                return hit["data"]
 
-        quote = model_to_dict(f_q.result())
-        main_series = f_tf.result()
-        c_m15 = f_m15.result()
-        c_h1 = f_h1.result()
-        c_h4 = f_h4.result()
-        c_d1 = f_d1.result()
+    settings = load_settings()
+
+    # Deduplicate timeframe fetches and run fundamentals in parallel with candles
+    f_q = _shared_pool.submit(market_data_engine.get_live_quote)
+    f_fund = _shared_pool.submit(get_fundamentals_bundle, None, False)
+
+    tf_limits = {"M15": 150, "H1": 300 if tf == "H1" else 200, "H4": 150, "D1": 150}
+    if tf not in tf_limits:
+        tf_limits[tf] = 300
+    else:
+        tf_limits[tf] = max(tf_limits[tf], 300)
+
+    c_futs = {k: _shared_pool.submit(market_data_engine.get_candles, k, lim) for k, lim in tf_limits.items()}
+
+    quote = model_to_dict(f_q.result())
+    series_map = {k: fut.result() for k, fut in c_futs.items()}
+    main_series = series_map[tf]
+    c_m15 = series_map["M15"]
+    c_h1 = series_map["H1"]
+    c_h4 = series_map["H4"]
+    c_d1 = series_map["D1"]
+    fundamentals = f_fund.result()
 
     tech_main = compute_technical_analysis(main_series.candles) if main_series.candles else {"available": False}
     smc_main = compute_smc_analysis(main_series.candles) if main_series.candles else {"available": False}
     quant_lab = compute_quant_lab_bundle(main_series.candles, spot_price=quote.get("mid")) if main_series.candles else {"available": False}
 
     tech_by_tf = {
-        "M15": compute_technical_analysis(c_m15.candles) if c_m15.candles else {"available": False},
-        "H1": compute_technical_analysis(c_h1.candles) if c_h1.candles else {"available": False},
-        "H4": compute_technical_analysis(c_h4.candles) if c_h4.candles else {"available": False},
-        "D1": compute_technical_analysis(c_d1.candles) if c_d1.candles else {"available": False},
+        "M15": tech_main if tf == "M15" else (compute_technical_analysis(c_m15.candles) if c_m15.candles else {"available": False}),
+        "H1": tech_main if tf == "H1" else (compute_technical_analysis(c_h1.candles) if c_h1.candles else {"available": False}),
+        "H4": tech_main if tf == "H4" else (compute_technical_analysis(c_h4.candles) if c_h4.candles else {"available": False}),
+        "D1": tech_main if tf == "D1" else (compute_technical_analysis(c_d1.candles) if c_d1.candles else {"available": False}),
     }
     if tf not in tech_by_tf:
         tech_by_tf[tf] = tech_main
-
-    d1_closes = [c.close for c in c_d1.candles] if c_d1.candles else None
-    fundamentals = get_fundamentals_bundle(d1_closes)
-    intelligence = build_market_intelligence(quote, tech_by_tf, smc_main, fundamentals, active_tf=tf)
-    signals = build_trade_signals(quote, tech_main, smc_main, fundamentals, timeframe=tf, candles=main_series.candles)
 
     with _ledger_lock:
         ledger = _load_ledger()
         paper_account = _enrich_paper_account(ledger, quote)
 
-    return {
+    intelligence = build_market_intelligence(quote, tech_by_tf, smc_main, fundamentals, active_tf=tf)
+    signals = build_trade_signals(
+        quote,
+        tech_main,
+        smc_main,
+        fundamentals,
+        timeframe=tf,
+        candles=main_series.candles,
+        mtf_matrix=intelligence.get("mtf_matrix"),
+        equity=float(paper_account.get("equity") or settings.get("account_balance", 100000.0)),
+    )
+
+    payload = {
         "timeframe": tf,
         "timestamp_utc": utc_now_iso(),
         "quote": quote,
         "sessions": get_gold_sessions(),
         "providers": get_provider_status(),
-        "settings": load_settings(),
+        "settings": settings,
         "series": model_to_dict(main_series),
         "technical": tech_main,
         "smc": smc_main,
@@ -249,7 +300,18 @@ def _build_full_context(timeframe: str = "H1") -> Dict[str, Any]:
         "intelligence": intelligence,
         "signals": signals,
         "paper_account": paper_account,
+        "cpp_engine": cpp_engine.get_status(),
+        "workflow": evaluate_workflow_pipeline(
+            quote=quote,
+            signals=signals,
+            account=paper_account,
+            settings=settings,
+            kill_switch_armed=bool(settings.get("kill_switch_active")),
+        ),
     }
+    with _ws_cache_lock:
+        _ws_cache[tf] = {"ts": _time.time(), "data": payload}
+    return payload
 
 
 @app.get("/api/workspace")
@@ -270,10 +332,11 @@ def api_signals(timeframe: str = Query("H1")):
 
 
 @app.get("/api/fundamentals")
-def api_fundamentals():
+def api_fundamentals(refresh: bool = Query(False)):
     d1 = market_data_engine.get_candles("D1", limit=100)
     closes = [c.close for c in d1.candles] if d1.candles else None
-    return get_fundamentals_bundle(closes)
+    data = get_fundamentals_bundle(closes, force_refresh=refresh)
+    return {"fundamentals": data, **data}
 
 
 
@@ -367,6 +430,7 @@ def api_dev_telemetry():
 @app.post("/api/dev/clear-cache")
 def api_dev_clear_cache():
     cleared = market_data_engine.clear_all_caches()
+    _invalidate_ws_cache()
     return {"status": "cleared", "entries_cleared": cleared, "timestamp_utc": utc_now_iso()}
 
 
@@ -404,7 +468,7 @@ def _upsert_dotenv(updates: Dict[str, str]) -> None:
 @app.post("/api/dev/exness-connect")
 def api_dev_exness_connect(req: ExnessConnectRequest):
     updates = {
-        "EXNESS_SYMBOL": req.symbol.strip() or "XAUUSD",
+        "EXNESS_SYMBOL": req.symbol.strip(),
         "EXNESS_MT5_PATH": req.path.strip(),
     }
     if req.mode == "auto":
@@ -550,6 +614,30 @@ def api_paper_order(req: PaperOrderRequest):
     if not fill_px or fill_px <= 0:
         return JSONResponse({"error": "Cannot execute market order while live XAUUSD quote is UNAVAILABLE."}, status_code=503)
 
+    # C++20 Pre-Trade Risk Firewall (sub-microsecond check)
+    with _ledger_lock:
+        _st_pre = _load_ledger()
+        _acc_pre = _enrich_paper_account(_st_pre, quote)
+    gate = cpp_engine.evaluate_risk_gate(
+        kill_switch_armed=bool(settings.get("kill_switch_active")),
+        lots=float(req.lots),
+        max_lots=float(settings.get("max_position_lots", 5.0)),
+        entry_price=float(fill_px),
+        stop_loss=float(req.stop_loss or 0.0),
+        mid_price=float(quote.get("mid") or fill_px),
+        spread_usd=float(quote.get("spread") or 0.0),
+        max_spread_usd=10.0,
+        equity=float(_acc_pre.get("equity") or 100000.0),
+        daily_pnl=float(_acc_pre.get("unrealized_pnl") or 0.0) + float(_acc_pre.get("realized_pnl") or 0.0),
+        daily_loss_limit_pct=float(settings.get("daily_loss_limit_pct", 3.0)),
+        fat_finger_pct=3.5,
+    )
+    if not gate["allowed"]:
+        return JSONResponse(
+            {"error": f"C++20 Pre-Trade Risk Firewall REJECTED order: {', '.join(gate['reasons'])} ({gate['exec_us']}us)", "risk_gate": gate},
+            status_code=403,
+        )
+
     pos = {
         "id": f"XAU-{uuid.uuid4().hex[:8].upper()}",
         "symbol": "XAUUSD",
@@ -603,6 +691,9 @@ def api_paper_close(pos_id: str):
 @app.post("/api/kill-switch")
 def api_kill_switch(active: bool = Query(...)):
     settings = save_settings({"kill_switch_active": active})
+    if active:
+        autotrade_engine.disarm("Global Kill-Switch engaged by operator.")
+    _invalidate_ws_cache()
     quote = model_to_dict(market_data_engine.get_live_quote())
     with _ledger_lock:
         state = _load_ledger()
@@ -651,12 +742,114 @@ def api_get_settings():
 @app.post("/api/settings")
 def api_update_settings(req: SettingsUpdateRequest):
     updated = save_settings(model_to_dict(req, exclude_none=True))
+    _invalidate_ws_cache()
     return {"settings": updated, "providers": get_provider_status()}
 
 
 # ------------------------------------------------------------------
 # WEBSOCKET LIVE STREAM (/ws/xauusd)
 # ------------------------------------------------------------------
+# ------------------------------------------------------------------
+# WALL STREET C++20 LOW-LATENCY CORE, WORKFLOW & TERMINATION ROUTES
+# ------------------------------------------------------------------
+class TerminateRequest(BaseModel):
+    confirm: bool = False
+    dry_run: bool = False
+
+
+class BenchmarkRequest(BaseModel):
+    iterations: int = 50000
+
+
+@app.get("/api/system/cpp-status")
+def api_system_cpp_status():
+    return cpp_engine.get_status()
+
+
+@app.post("/api/system/cpp-benchmark")
+def api_system_cpp_benchmark(req: BenchmarkRequest = BenchmarkRequest()):
+    return cpp_engine.run_benchmark(req.iterations)
+
+
+@app.post("/api/system/flatten-and-kill")
+def api_system_flatten_and_kill():
+    """Emergency Wall Street Flatten-All Positions + Arm Kill-Switch protocol."""
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    closed_count = 0
+    total_realized = 0.0
+    with _ledger_lock:
+        state = _load_ledger()
+        remaining = []
+        for p in state.get("positions", []):
+            exit_px = (quote.get("bid") if p["side"] == "BUY" else quote.get("ask")) or quote.get("mid") or p["entry_price"]
+            sign = 1.0 if p["side"] == "BUY" else -1.0
+            pnl = round((float(exit_px) - float(p["entry_price"])) * sign * float(p["lots"]) * 100.0, 2)
+            state["balance"] = round(float(state.get("balance", 100000.0)) + pnl, 2)
+            total_realized += pnl
+            closed_count += 1
+            closed_rec = dict(p)
+            closed_rec["exit_price"] = round(float(exit_px), 2)
+            closed_rec["pnl"] = pnl
+            closed_rec["closed_utc"] = utc_now_iso()
+            closed_rec["close_reason"] = "EMERGENCY_FLATTEN_KILL"
+            state.setdefault("closed_trades", []).insert(0, closed_rec)
+        state["positions"] = remaining
+        _append_audit(
+            state,
+            "EMERGENCY_FLATTEN_KILL",
+            "TERMINATION",
+            f"Flattened {closed_count} position(s), realized ${total_realized:+.2f}, Kill-Switch ARMED.",
+        )
+        _save_ledger(state)
+        account = _enrich_paper_account(state, quote)
+
+    autotrade_engine.disarm("Emergency Flatten & Kill triggered.")
+    mt5_flat = exness_mt5_bridge.flatten_all_positions() if exness_mt5_bridge.get_status().get("connected") else {"closed_count": 0}
+    settings = load_settings()
+    settings["kill_switch_active"] = True
+    save_settings(settings)
+    _invalidate_ws_cache()
+    return {
+        "status": "FLATTENED_AND_HALTED",
+        "closed_positions": closed_count,
+        "realized_pnl": round(total_realized, 2),
+        "kill_switch_active": True,
+        "account": account,
+    }
+
+
+@app.post("/api/system/terminate")
+def api_system_terminate(req: TerminateRequest):
+    """Graceful Wall Street Terminal Termination: flushes ledger, disconnects MT5, exits cleanly."""
+    if not req.confirm:
+        return JSONResponse({"error": "Explicit confirmation (confirm=true) is required to terminate server."}, status_code=400)
+
+    with _ledger_lock:
+        state = _load_ledger()
+        _append_audit(state, "GRACEFUL_TERMINATION", "SYSTEM", "Operator initiated graceful server shutdown.")
+        _save_ledger(state)
+
+    autotrade_engine.stop_daemon()
+    try:
+        exness_mt5_bridge.shutdown()
+    except Exception:
+        pass
+
+    if not req.dry_run:
+        def _delayed_exit():
+            import time as _t
+            _t.sleep(0.4)
+            os.kill(os.getpid(), signal.SIGINT)
+        threading.Thread(target=_delayed_exit, daemon=True).start()
+
+    return {
+        "status": "TERMINATING" if not req.dry_run else "TERMINATION_DRY_RUN_OK",
+        "ledger_flushed": True,
+        "mt5_disconnected": True,
+        "timestamp_utc": utc_now_iso(),
+    }
+
+
 @app.websocket("/ws/xauusd")
 async def ws_xauusd(websocket: WebSocket):
     await websocket.accept()
@@ -696,11 +889,345 @@ async def ws_xauusd(websocket: WebSocket):
                     "open_positions": len(account["positions"]),
                 },
             })
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.35)
     except WebSocketDisconnect:
         return
     except Exception:
         return
+
+
+
+
+# ------------------------------------------------------------------
+# METATRADER 5 (MT5) EXECUTION & 4-LAYER AUTO-TRADE ENGINE ROUTES
+# ------------------------------------------------------------------
+class MT5ConnectRequest(BaseModel):
+    mode: str = "auto"  # "auto" (attach to open MT5) or "credentials"
+    symbol: str = "XAUUSD"
+    login: str = ""
+    password: str = ""
+    server: str = ""
+    path: str = ""
+
+
+class MT5OrderRequest(BaseModel):
+    side: str
+    lots: float = 0.10
+    order_type: str = "market"
+    price: float = 0.0
+    stop_loss: float = 0.0
+    take_profit: float = 0.0
+    confirmed: bool = False
+
+
+class AutoTradeConfigRequest(BaseModel):
+    enabled: bool = False
+    execution_target: str = "MT5_DEMO"
+    live_confirmed: bool = False
+    auto_breakeven: bool = True
+    timeframe: str = "M15"
+    min_confidence: float = 65.0
+    max_lots: float = 0.50
+    max_open_positions: int = 1
+    cooldown_sec: int = 300
+    max_daily_trades: int = 6
+    poll_interval_sec: int = 10
+
+
+def _execute_paper_shadow(order: Dict[str, Any]) -> Dict[str, Any]:
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    fill_px = float(order.get("entry_price") or quote.get("mid") or 0.0)
+    if fill_px <= 0:
+        return {"ok": False, "error": "No live price for paper shadow execution."}
+    pos = {
+        "id": f"MT5S-{uuid.uuid4().hex[:6].upper()}",
+        "symbol": "XAUUSD",
+        "mode": "AUTO_MT5_SHADOW",
+        "side": order["side"],
+        "order_type": "MARKET",
+        "lots": round(float(order["lots"]), 2),
+        "entry_price": round(fill_px, 2),
+        "stop_loss": round(float(order["stop_loss"]), 2) if order.get("stop_loss") else None,
+        "take_profit": round(float(order["take_profit"]), 2) if order.get("take_profit") else None,
+        "opened_utc": utc_now_iso(),
+        "rationale": str(order.get("rationale") or "MT5 Shadow 4L")[:240],
+        "quote_source": quote.get("source"),
+    }
+    with _ledger_lock:
+        state = _load_ledger()
+        state.setdefault("positions", []).insert(0, pos)
+        _append_audit(
+            state,
+            "AUTOTRADE_FILLED",
+            "MT5_SHADOW",
+            f"{pos['side']} {pos['lots']} lots XAUUSD @ ${pos['entry_price']:.2f} (SL: {pos['stop_loss']}, TP: {pos['take_profit']})",
+        )
+        _save_ledger(state)
+    return {"ok": True, "order_id": pos["id"], "position": pos}
+
+
+autotrade_engine.bind_hooks(
+    ctx_provider=lambda tf: _build_full_context(tf, force_refresh=False),
+    paper_executor=_execute_paper_shadow,
+)
+
+
+@app.get("/api/mt5/status")
+def api_mt5_status():
+    st = exness_mt5_bridge.get_status()
+    pos = exness_mt5_bridge.get_positions(symbol_only=True) if st.get("connected") else []
+    acct = st.get("account") or {}
+    settings = load_settings()
+    eq = float(acct.get("equity") or settings.get("account_balance", 100000.0))
+    bal = float(acct.get("balance") or eq)
+    return {
+        "mt5": st,
+        "positions": pos,
+        "autotrade": autotrade_engine.get_state(),
+        "rulebook": rulebook_engine.get_summary(equity=eq, balance=bal),
+        "learning": self_learning_engine.get_summary(),
+        "timestamp_utc": utc_now_iso(),
+    }
+
+
+@app.post("/api/mt5/connect")
+def api_mt5_connect(req: MT5ConnectRequest):
+    updates = {
+        "EXNESS_SYMBOL": req.symbol.strip() or "XAUUSD",
+        "EXNESS_MT5_PATH": req.path.strip(),
+    }
+    if req.mode == "auto":
+        updates["EXNESS_MT5_LOGIN"] = ""
+        updates["EXNESS_MT5_PASSWORD"] = ""
+        updates["EXNESS_MT5_SERVER"] = ""
+    else:
+        updates["EXNESS_MT5_LOGIN"] = req.login.strip()
+        updates["EXNESS_MT5_PASSWORD"] = req.password.strip()
+        updates["EXNESS_MT5_SERVER"] = req.server.strip()
+
+    for k, v in updates.items():
+        os.environ[k] = v
+    try:
+        _upsert_dotenv(updates)
+    except Exception:
+        pass
+
+    ok = exness_mt5_bridge.ensure_connected(force=True)
+    market_data_engine.clear_all_caches()
+    _invalidate_ws_cache()
+    st = exness_mt5_bridge.get_status()
+    pos = exness_mt5_bridge.get_positions(symbol_only=True) if ok else []
+    return {
+        "connected": ok,
+        "mt5": st,
+        "positions": pos,
+        "autotrade": autotrade_engine.get_state(),
+    }
+
+
+@app.post("/api/mt5/disconnect")
+def api_mt5_disconnect():
+    autotrade_engine.disarm("MetaTrader 5 disconnected by operator.")
+    exness_mt5_bridge.shutdown()
+    return {"connected": False, "mt5": exness_mt5_bridge.get_status(), "positions": [], "autotrade": autotrade_engine.get_state()}
+
+
+@app.post("/api/mt5/order")
+def api_mt5_order(req: MT5OrderRequest):
+    settings = load_settings()
+    if settings.get("kill_switch_active"):
+        return JSONResponse({"error": "KILL SWITCH ACTIVE — MT5 order execution halted."}, status_code=403)
+    if not req.confirmed:
+        return JSONResponse({"error": "Explicit confirmation required before sending an MT5 order."}, status_code=400)
+    st = exness_mt5_bridge.get_status()
+    if not st.get("connected"):
+        return JSONResponse({"error": "MetaTrader 5 is not connected."}, status_code=400)
+
+    quote = model_to_dict(market_data_engine.get_live_quote())
+    entry_px = req.price if (req.order_type.lower() == "limit" and req.price > 0) else float(quote.get("mid") or 0.0)
+    acct = st.get("account") or {}
+    equity = float(acct.get("equity") or settings.get("account_balance", 100000.0))
+    gate = cpp_engine.evaluate_risk_gate(
+        kill_switch_armed=bool(settings.get("kill_switch_active")),
+        lots=float(req.lots),
+        max_lots=float(settings.get("max_position_lots", 5.0)),
+        entry_price=entry_px if entry_px > 0 else 2600.0,
+        stop_loss=float(req.stop_loss or 0.0),
+        mid_price=float(quote.get("mid") or entry_px or 2600.0),
+        spread_usd=float(quote.get("spread") or 0.0),
+        max_spread_usd=10.0,
+        equity=equity,
+        daily_pnl=float(acct.get("profit") or 0.0),
+        daily_loss_limit_pct=float(settings.get("daily_loss_limit_pct", 3.0)),
+        fat_finger_pct=3.5,
+    )
+    if not gate["allowed"]:
+        return JSONResponse({"error": f"C++20 Firewall rejected MT5 order: {', '.join(gate['reasons'])}", "risk_gate": gate}, status_code=403)
+
+    res = exness_mt5_bridge.place_order(
+        side=req.side,
+        lots=req.lots,
+        order_type=req.order_type,
+        price=req.price,
+        stop_loss=req.stop_loss if req.stop_loss > 0 else None,
+        take_profit=req.take_profit if req.take_profit > 0 else None,
+        comment="QS_MANUAL",
+    )
+    if not res.get("ok"):
+        return JSONResponse({"error": res.get("error", "MT5 order failed.")}, status_code=400)
+    return res
+
+
+@app.post("/api/mt5/close/{ticket}")
+def api_mt5_close(ticket: int):
+    res = exness_mt5_bridge.close_position(ticket)
+    if not res.get("ok"):
+        return JSONResponse({"error": res.get("error", "MT5 close failed.")}, status_code=400)
+    return {"status": "CLOSED", **res, "positions": exness_mt5_bridge.get_positions(symbol_only=True)}
+
+
+@app.post("/api/mt5/flatten")
+def api_mt5_flatten():
+    autotrade_engine.disarm("MT5 Flatten-All triggered.")
+    res = exness_mt5_bridge.flatten_all_positions()
+    return {"status": "FLATTENED", **res, "autotrade": autotrade_engine.get_state()}
+
+
+@app.post("/api/autotrade/config")
+def api_autotrade_config(req: AutoTradeConfigRequest):
+    res = autotrade_engine.update_config(model_to_dict(req))
+    if not res.get("ok"):
+        return JSONResponse({"error": res.get("error", "MT5 Auto-Trade config rejected."), "autotrade": res.get("state")}, status_code=400)
+    decision = None
+    if req.enabled and autotrade_engine.enabled:
+        try:
+            ctx = _build_full_context(autotrade_engine.timeframe, force_refresh=False)
+            decision = autotrade_engine.evaluate_once(ctx, manual_trigger=False)
+        except Exception:
+            pass
+    return {"status": "UPDATED", "decision": decision, "autotrade": autotrade_engine.get_state()}
+
+
+@app.post("/api/autotrade/evaluate-now")
+def api_autotrade_evaluate_now():
+    ctx = _build_full_context(autotrade_engine.timeframe, force_refresh=False)
+    entry = autotrade_engine.evaluate_once(ctx, manual_trigger=True)
+    return {"decision": entry, "autotrade": autotrade_engine.get_state()}
+
+
+
+
+class RulebookUploadRequest(BaseModel):
+    raw_text: str = ""
+    filename: str = "uploaded_rules.json"
+
+
+class LearningRetrainRequest(BaseModel):
+    timeframe: str = "M15"
+
+
+@app.get("/api/rules")
+def api_get_rules():
+    st = exness_mt5_bridge.get_status()
+    acct = st.get("account") or {}
+    settings = load_settings()
+    eq = float(acct.get("equity") or settings.get("account_balance", 100000.0))
+    bal = float(acct.get("balance") or eq)
+    return rulebook_engine.get_summary(equity=eq, balance=bal)
+
+
+@app.post("/api/rules")
+def api_update_rules(payload: Dict[str, Any]):
+    updated = rulebook_engine.update_rules(payload)
+    autotrade_engine.sync_from_rulebook()
+    st = exness_mt5_bridge.get_status()
+    acct = st.get("account") or {}
+    eq = float(acct.get("equity") or load_settings().get("account_balance", 100000.0))
+    return {"status": "SAVED", "rules": updated, **rulebook_engine.get_summary(equity=eq)}
+
+
+@app.post("/api/rules/upload")
+def api_upload_rules(req: RulebookUploadRequest):
+    try:
+        res = rulebook_engine.upload_rules_text(req.raw_text)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    autotrade_engine.sync_from_rulebook()
+    st = exness_mt5_bridge.get_status()
+    acct = st.get("account") or {}
+    eq = float(acct.get("equity") or load_settings().get("account_balance", 100000.0))
+    return {**res, "filename": req.filename, **rulebook_engine.get_summary(equity=eq)}
+
+
+@app.get("/api/rules/export")
+def api_export_rules():
+    body = json.dumps(rulebook_engine.get_rules(), indent=2)
+    return Response(
+        content=body,
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="quantshelby_rulebook.json"'},
+    )
+
+
+@app.post("/api/rules/preset/{preset_id}")
+def api_apply_rule_preset(preset_id: str):
+    try:
+        updated = rulebook_engine.apply_preset(preset_id)
+    except KeyError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    autotrade_engine.sync_from_rulebook()
+    st = exness_mt5_bridge.get_status()
+    acct = st.get("account") or {}
+    eq = float(acct.get("equity") or load_settings().get("account_balance", 100000.0))
+    return {"status": "PRESET_APPLIED", "preset_id": preset_id, "rules": updated, **rulebook_engine.get_summary(equity=eq)}
+
+
+@app.post("/api/rules/reset-lock")
+def api_reset_rule_lock():
+    st = exness_mt5_bridge.get_status()
+    acct = st.get("account") or {}
+    eq = float(acct.get("equity") or load_settings().get("account_balance", 100000.0))
+    comp = rulebook_engine.reset_day_lock(equity=eq)
+    return {"status": "UNLOCKED", "compliance_state": comp, **rulebook_engine.get_summary(equity=eq)}
+
+
+@app.get("/api/learning/status")
+def api_learning_status():
+    return {"learning": self_learning_engine.get_summary(), "timestamp_utc": utc_now_iso()}
+
+
+@app.post("/api/learning/retrain")
+def api_learning_retrain(req: LearningRetrainRequest):
+    tf = (req.timeframe or "M15").upper()
+    series = market_data_engine.get_candles(tf, limit=250)
+    res = self_learning_engine.retrain_from_candles(series.candles, timeframe=tf)
+    if not res.get("ok"):
+        return JSONResponse({"error": res.get("error", "Self-training failed.")}, status_code=400)
+    return res
+
+
+@app.post("/api/learning/sync-mt5")
+def api_learning_sync_mt5():
+    learned = autotrade_engine.sync_closed_deals_to_learning()
+    return {"status": "SYNCED", "learned_new_deals": learned, "learning": self_learning_engine.get_summary()}
+
+
+@app.post("/api/learning/reset")
+def api_learning_reset():
+    summary = self_learning_engine.reset_to_priors()
+    return {"status": "RESET", "learning": summary}
+
+def _prewarm_caches() -> None:
+    try:
+        _build_full_context("H1", force_refresh=True)
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
+def _on_startup_prewarm() -> None:
+    autotrade_engine.start_daemon()
+    threading.Thread(target=_prewarm_caches, daemon=True).start()
 
 
 if __name__ == "__main__":

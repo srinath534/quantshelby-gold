@@ -1,3 +1,13 @@
+---
+title: QuantShelby GOLD
+emoji: 🪙
+colorFrom: yellow
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # QuantShelby GOLD — Institutional XAUUSD AI Trading Terminal
 
 Standalone, dedicated **XAUUSD (Gold vs US Dollar)** trading workstation featuring 10 integrated modules, TradingView Lightweight Charts, Smart Money & Liquidity analysis, Strategy Lab with Out-of-Sample backtesting, Paper Execution with Kill Switch & Audit Logs, and a Unified AI Copilot connected to all 9 other tabs.
