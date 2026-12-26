@@ -56,6 +56,66 @@
     return "b-dim";
   }
 
+
+  // ================= BROADSHEET DAY / PRIVATE CLUB EDITION THEME =================
+  function getChartTheme() {
+    const dark = document.body.dataset.theme === "dark";
+    if (dark) {
+      return {
+        bg: "#0d0c0b", canvasBg: "#0b0b0d", grid: "#231e18", border: "#3a3023",
+        text: "#b5a992", muted: "#7d7261",
+        up: "#3dae72", down: "#c94a4a",
+        line: "#e3c48e", areaTop: "rgba(201,164,106,0.30)", areaBottom: "rgba(201,164,106,0.02)",
+        gold: "#d4af63",
+      };
+    }
+    return {
+      bg: "#faf6ec", canvasBg: "#faf6ec", grid: "#e5decb", border: "#c5baa3",
+      text: "#3e3a32", muted: "#787062",
+      up: "#1e6b43", down: "#8e2a2a",
+      line: "#1e324a", areaTop: "rgba(30,50,74,0.16)", areaBottom: "rgba(30,50,74,0.01)",
+      gold: "#8c6c37",
+    };
+  }
+
+  function applyChartTheme() {
+    const t = getChartTheme();
+    const baseOpts = {
+      layout: { background: { color: t.bg }, textColor: t.text },
+      grid: { vertLines: { color: t.grid }, horzLines: { color: t.grid } },
+      rightPriceScale: { borderColor: t.border },
+      timeScale: { borderColor: t.border },
+    };
+    [state.charts.main, state.charts.rsi, state.charts.macd, state.charts.btEq, state.charts.btDd].forEach((ch) => {
+      if (ch) ch.applyOptions(baseOpts);
+    });
+    if (state.charts.candleSeries) {
+      state.charts.candleSeries.applyOptions({
+        upColor: t.up, downColor: t.down,
+        borderUpColor: t.up, borderDownColor: t.down,
+        wickUpColor: t.up, wickDownColor: t.down,
+      });
+    }
+    if (state.charts.areaSeries) {
+      state.charts.areaSeries.applyOptions({ lineColor: t.line, topColor: t.areaTop, bottomColor: t.areaBottom });
+    }
+    if (state.charts.btEqSeries) {
+      state.charts.btEqSeries.applyOptions({ lineColor: t.line, topColor: t.areaTop, bottomColor: t.areaBottom });
+    }
+    if (state.orderflow) { drawBookmapCanvas(state.orderflow); drawCvdCanvas(state.orderflow); }
+    if (state.journalData) drawJournalEquity(state.journalData.equity_curve || []);
+  }
+
+  function applyEdition(mode) {
+    const isDark = mode === "dark";
+    if (isDark) document.body.dataset.theme = "dark";
+    else delete document.body.dataset.theme;
+    $("btn-edition-day")?.classList.toggle("active", !isDark);
+    $("btn-edition-club")?.classList.toggle("active", isDark);
+    try { localStorage.setItem("qs_gold_edition", isDark ? "dark" : "day"); } catch (_) {}
+    applyChartTheme();
+  }
+
   // ================= UTC CLOCK =================
   function startClock() {
     const tick = () => {
@@ -317,21 +377,21 @@
     const wSub = Math.max(rsiEl.clientWidth || 0, 320);
 
     const baseOpts = {
-      layout: { background: { color: "#0d0c0b" }, textColor: "#b5a992", fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
-      grid: { vertLines: { color: "#231e18" }, horzLines: { color: "#231e18" } },
+      layout: { background: { color: getChartTheme().bg }, textColor: getChartTheme().text, fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
+      grid: { vertLines: { color: getChartTheme().grid }, horzLines: { color: getChartTheme().grid } },
       crosshair: { mode: 1 },
-      rightPriceScale: { borderColor: "#3a3023", scaleMargins: { top: 0.1, bottom: 0.2 } },
-      timeScale: { borderColor: "#3a3023", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+      rightPriceScale: { borderColor: getChartTheme().border, scaleMargins: { top: 0.1, bottom: 0.2 } },
+      timeScale: { borderColor: getChartTheme().border, timeVisible: true, secondsVisible: false, rightOffset: 6 },
     };
 
     state.charts.main = LightweightCharts.createChart(mainEl, { ...baseOpts, width: wMain, height: 460 });
     state.charts.candleSeries = state.charts.main.addCandlestickSeries({
-      upColor: "#d4a85f", downColor: "#b8443e",
-      borderUpColor: "#e3c48e", borderDownColor: "#c94a4a",
-      wickUpColor: "#d4a85f", wickDownColor: "#b8443e",
+      upColor: getChartTheme().up, downColor: getChartTheme().down,
+      borderUpColor: getChartTheme().up, borderDownColor: getChartTheme().down,
+      wickUpColor: getChartTheme().up, wickDownColor: getChartTheme().down,
     });
     state.charts.areaSeries = state.charts.main.addAreaSeries({
-      lineColor: "#e3c48e", topColor: "rgba(201,164,106,0.32)", bottomColor: "rgba(201,164,106,0.02)",
+      lineColor: getChartTheme().line, topColor: getChartTheme().areaTop, bottomColor: getChartTheme().areaBottom,
       lineWidth: 2, visible: false,
     });
     state.charts.volSeries = state.charts.main.addHistogramSeries({
@@ -666,6 +726,32 @@
     `).join("");
   }
 
+  function renderWorkflow(wf) {
+    if (!wf) return;
+    const st = $("t1-wf-status");
+    if (st) {
+      st.textContent = wf.overall_status || "--";
+      st.className = `badge ${wf.overall_status === "PRODUCTION READY" ? "b-pos" : (wf.overall_status === "HALTED / BLOCKED" ? "b-neg" : "b-gold")}`;
+    }
+    const cb = $("t1-cpp-badge");
+    if (cb && wf.cpp_engine) {
+      cb.textContent = `${wf.cpp_engine.mode} • ${wf.cpp_engine.last_exec_us}µs`;
+      cb.className = `badge ${wf.cpp_engine.native_cpp20 ? "b-pos" : "b-gold"}`;
+    }
+    const grid = $("t1-wf-grid");
+    if (grid && wf.stages) {
+      grid.innerHTML = wf.stages.map((s) => `
+        <div class="kpi-card" style="padding:6px 8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span class="kpi-lbl" style="margin:0;">${s.stage} ${s.name}</span>
+            <span class="badge ${s.status === "PASS" ? "b-pos" : (s.status === "BLOCK" ? "b-neg" : "b-gold")}">${s.status}</span>
+          </div>
+          <div class="kpi-sub mono" style="margin-top:4px;font-size:10px;">${s.detail}</div>
+        </div>
+      `).join("");
+    }
+  }
+
   // ================= TAB 4: AI TRADE SIGNALS =================
   function renderSignals(sigData) {
     if (!sigData || !sigData.available) {
@@ -679,30 +765,34 @@
     ab.textContent = s.action;
     ab.className = `badge ${badgeClass(s.action)}`;
 
-    // Populate Integrated Combinational Signal Fusion Strip
+    // Populate 4-Layer Hybrid Regime-Adaptive Pipeline Strip (Integrated Output Only)
+    const layers = sigData.layers || {};
+    const l1 = layers.layer_1_regime || {};
+    const l2 = layers.layer_2_macro_sentiment || {};
+    const l3 = layers.layer_3_signal_gen || {};
+    const l4 = layers.layer_4_execution_ppo || {};
     const dirCls = (act) => act === "BUY" ? "pos" : (act === "SELL" ? "neg" : "gold");
-    $("t4-fus-rule").textContent = fus.rule_action || "--";
-    $("t4-fus-rule").className = `kpi-val mono ${dirCls(fus.rule_action)}`;
-    $("t4-fus-rule-sub").textContent = `Score: ${fus.rule_score >= 0 ? "+" : ""}${fus.rule_score ?? "--"} | Weight: ${fus.rule_weight_pct ?? "--"}%`;
 
-    $("t4-fus-ml").textContent = fus.ml_action || "--";
-    $("t4-fus-ml").className = `kpi-val mono ${dirCls(fus.ml_action)}`;
-    $("t4-fus-ml-sub").textContent = fus.ml_prob_up_pct != null
-      ? `Up ${fus.ml_prob_up_pct}% / Dn ${fus.ml_prob_down_pct}% | Wt: ${fus.ml_weight_pct}%`
-      : `Unavailable | Wt: 0%`;
+    $("t4-fus-rule").textContent = l1.regime || "TRANSITIONAL";
+    $("t4-fus-rule").className = `kpi-val mono ${l1.regime === "HIGH_VOL_SHOCK" ? "neg" : (l1.regime === "TRENDING" ? "pos" : "gold")}`;
+    $("t4-fus-rule-sub").textContent = `H=${l1.hurst_exponent ?? "--"} | ATR ${l1.atr_percentile ?? "--"}% • ${l1.strategy_mode || ""}`;
 
-    $("t4-fus-final").textContent = fus.combined_action || s.action;
-    $("t4-fus-final").className = `kpi-val mono ${dirCls(fus.combined_action || s.action)}`;
-    $("t4-fus-score").textContent = `Net: ${fus.combined_score >= 0 ? "+" : ""}${fus.combined_score ?? "--"} | ${fus.combined_bull_pct ?? s.bull_score}% / ${fus.combined_bear_pct ?? s.bear_score}%`;
+    const mSc = l2.score ?? 0;
+    $("t4-fus-ml").textContent = l2.circuit_breaker_active ? "BREAKER TRIPPED" : `${mSc >= 0 ? "+" : ""}${mSc} (${l2.macro_bias || "NEUTRAL"})`;
+    $("t4-fus-ml").className = `kpi-val mono ${l2.circuit_breaker_active ? "neg" : (mSc > 0.15 ? "pos" : (mSc < -0.15 ? "neg" : "gold"))}`;
+    $("t4-fus-ml-sub").textContent = l2.circuit_breaker_reason || "Normal XAUUSD Liquidity";
 
-    $("t4-fus-size").textContent = fus.size_label || s.size_label || "--";
-    $("t4-fus-size").className = `kpi-val mono ${fus.size_multiplier >= 1 ? "pos" : (fus.size_multiplier > 0 ? "gold" : "neg")}`;
+    $("t4-fus-final").textContent = s.action;
+    $("t4-fus-final").className = `kpi-val mono ${dirCls(s.action)}`;
+    $("t4-fus-score").textContent = `Score: ${fus.combined_score >= 0 ? "+" : ""}${fus.combined_score ?? "--"} | WFO OOS: ${l3.wfo_oos_acc_pct ?? "--"}%`;
+
+    $("t4-fus-size").textContent = s.action === "WAIT" ? "0.00 LOTS (WAIT)" : `${l4.recommended_lots ?? "--"} LOTS (${l4.risk_pct_equity ?? "--"}%)`;
+    $("t4-fus-size").className = `kpi-val mono ${s.action === "WAIT" ? "gold" : "pos"}`;
+    $("t4-fus-align-sub").textContent = `Hard Stop: ${l4.atr_stop_mult ?? "--"}x ATR ($${l4.hard_stop_usd ?? "--"})`;
+
     const fa = $("t4-fus-align");
     fa.textContent = fus.alignment_status || s.alignment_status || "--";
-    fa.className = `badge ${fus.hard_conflict ? "b-neg" : (s.action === "BUY" ? "b-pos" : (s.action === "SELL" ? "b-neg" : "b-gold"))}`;
-    $("t4-fus-align-sub").textContent = fus.hard_conflict
-      ? "Rule & ML oppose — stand aside"
-      : (fus.ml_oos_acc_pct != null ? `ML Purged OOS Acc: ${fus.ml_oos_acc_pct}%` : "Rule-only consensus");
+    fa.className = `badge ${(fus.hard_conflict || l2.circuit_breaker_active) ? "b-neg" : (s.action === "BUY" ? "b-pos" : (s.action === "SELL" ? "b-neg" : "b-gold"))}`;
 
     $("t4-entry").textContent = fmt(s.entry_price, 2, "$");
     if (s.action === "WAIT") {
@@ -760,7 +850,7 @@
               <div class="hmm-bar-bg"><div class="hmm-bar-fg" style="width:${m.prob_up_pct}%;background:${m.prob_up_pct >= 54 ? "var(--pos)" : (m.prob_up_pct <= 46 ? "var(--neg)" : "var(--gold)")};"></div></div>
             </div>
           </td>
-          <td><span class="badge ${badgeClass(m.vote)}">${m.vote}</span></td>
+          <td><span class="badge b-dim">FUSED</span></td>
           <td class="mono">${m.oos_accuracy_pct}%</td>
           <td class="mono ${m.oos_brier < 0.25 ? "pos" : "neg"}">${m.oos_brier}</td>
           <td class="mono gold">${m.weight_pct}%</td>
@@ -1065,14 +1155,14 @@
 
     if (typeof LightweightCharts !== "undefined") {
       const opts = {
-        layout: { background: { color: "#0d0c0b" }, textColor: "#b5a992", fontFamily: "JetBrains Mono, monospace", fontSize: 10 },
-        grid: { vertLines: { color: "#231e18" }, horzLines: { color: "#231e18" } },
-        rightPriceScale: { borderColor: "#3a3023" },
-        timeScale: { borderColor: "#3a3023", timeVisible: true },
+        layout: { background: { color: getChartTheme().bg }, textColor: getChartTheme().text, fontFamily: "JetBrains Mono, monospace", fontSize: 10 },
+        grid: { vertLines: { color: getChartTheme().grid }, horzLines: { color: getChartTheme().grid } },
+        rightPriceScale: { borderColor: getChartTheme().border },
+        timeScale: { borderColor: getChartTheme().border, timeVisible: true },
       };
       if (!state.charts.btEq) {
         state.charts.btEq = LightweightCharts.createChart($("bt-eq-chart"), { ...opts, width: $("bt-eq-chart").clientWidth || 500, height: 240 });
-        state.charts.btEqSeries = state.charts.btEq.addAreaSeries({ lineColor: "#d4a85f", topColor: "rgba(212,168,95,0.32)", bottomColor: "rgba(212,168,95,0.02)" });
+        state.charts.btEqSeries = state.charts.btEq.addAreaSeries({ lineColor: getChartTheme().line, topColor: getChartTheme().areaTop, bottomColor: getChartTheme().areaBottom });
       }
       if (!state.charts.btDd) {
         state.charts.btDd = LightweightCharts.createChart($("bt-dd-chart"), { ...opts, width: $("bt-dd-chart").clientWidth || 500, height: 240 });
@@ -1411,7 +1501,7 @@
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#0b0b0d";
+    ctx.fillStyle = getChartTheme().canvasBg;
     ctx.fillRect(0, 0, W, H);
 
     const padR = 72;
@@ -1434,7 +1524,7 @@
       fpLevels.forEach((l) => prices.push(l.price));
     }
     if (!prices.length) {
-      ctx.fillStyle = "#a39b8b";
+      ctx.fillStyle = getChartTheme().text;
       ctx.font = "12px JetBrains Mono, monospace";
       ctx.fillText("Waiting for verified L2 depth or candle volume profile...", 24, H / 2);
       return;
@@ -1448,7 +1538,7 @@
 
     // Subtle price grid + Y-axis labels
     ctx.strokeStyle = "rgba(58,48,35,0.55)";
-    ctx.fillStyle = "#b5a992";
+    ctx.fillStyle = getChartTheme().text;
     ctx.font = "10px JetBrains Mono, monospace";
     const gridSteps = 8;
     for (let i = 0; i <= gridSteps; i++) {
@@ -1480,7 +1570,7 @@
       });
 
       // Draw Live Mid Price Trace + Aggressive Trade Bubbles
-      ctx.strokeStyle = "#e3c48e";
+      ctx.strokeStyle = getChartTheme().line;
       ctx.lineWidth = 2;
       ctx.beginPath();
       hist.forEach((snap, idx) => {
@@ -1572,7 +1662,7 @@
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#090a0d";
+    ctx.fillStyle = getChartTheme().canvasBg;
     ctx.fillRect(0, 0, W, H);
 
     const series = d.cvd_series || [];
@@ -1713,10 +1803,10 @@
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#090a0d";
+    ctx.fillStyle = getChartTheme().canvasBg;
     ctx.fillRect(0, 0, W, H);
     if (pts.length < 2) {
-      ctx.fillStyle = "#a39b8b";
+      ctx.fillStyle = getChartTheme().text;
       ctx.font = "11.5px JetBrains Mono, monospace";
       ctx.fillText("Close at least 1 paper trade in Tab 01 to plot your live equity curve.", 20, H / 2);
       return;
@@ -1734,12 +1824,12 @@
       const v = mn + ((mx - mn) * i) / 4;
       const y = yOf(v);
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pW, y); ctx.stroke();
-      ctx.fillStyle = "#a39b8b";
+      ctx.fillStyle = getChartTheme().text;
       ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText("$" + v.toFixed(0), padL + pW + 6, y + 3);
     }
 
-    ctx.strokeStyle = "#f0ce84";
+    ctx.strokeStyle = getChartTheme().line;
     ctx.lineWidth = 2;
     ctx.beginPath();
     vals.forEach((v, i) => {
@@ -1748,11 +1838,298 @@
     ctx.stroke();
   }
 
+
+
+  // ================= RULEBOOK, QUICK DOCK & SELF-TRAINING AI RENDERERS =================
+  let _rbFormHydrated = false;
+
+  function renderRulebookAndLearning(data) {
+    if (!data) return;
+    const m = data.mt5 || {};
+    const at = data.autotrade || {};
+    const rb = data.rulebook || null;
+    const sl = data.learning || null;
+
+    // 1. Top Easy-Access Quick Command Dock
+    const dMt5 = $("dock-mt5-pill");
+    if (dMt5) {
+      dMt5.textContent = m.connected ? `MT5: ${m.symbol || "XAU"} (${m.trade_mode || "DEMO"})` : "MT5: OFF";
+      dMt5.className = `badge ${m.connected ? "b-green" : "b-dim"}`;
+    }
+    const dBot = $("dock-bot-pill");
+    const dArm = $("btn-dock-arm");
+    if (dBot) {
+      dBot.textContent = at.enabled ? `BOT: ARMED (${at.timeframe || "M15"})` : "BOT: OFF";
+      dBot.className = `badge ${at.enabled ? "b-green" : "b-gold"}`;
+    }
+    if (dArm) {
+      dArm.textContent = at.enabled ? "DISARM BOT" : "ARM BOT";
+      dArm.className = `btn btn-sm ${at.enabled ? "btn-crimson" : "btn-buy"}`;
+    }
+
+    if (rb && rb.compliance && rb.compliance.metrics) {
+      const cm = rb.compliance.metrics;
+      const rules = rb.rules || {};
+      const dDd = $("dock-dd-pill");
+      if (dDd) {
+        dDd.textContent = `DAILY DD: ${Number(cm.daily_loss_pct || 0).toFixed(2)}%/${Number(cm.max_daily_loss_pct || 3).toFixed(1)}%`;
+        dDd.className = `badge ${cm.daily_limit_utilization_pct >= 75 ? "b-red" : "b-dim"}`;
+      }
+      const dOv = $("dock-ov-pill");
+      if (dOv) {
+        dOv.textContent = `MAX DD: ${Number(cm.overall_dd_pct || 0).toFixed(2)}%/${Number(cm.max_overall_loss_pct || 8).toFixed(1)}%`;
+        dOv.className = `badge ${cm.overall_limit_utilization_pct >= 75 ? "b-red" : "b-dim"}`;
+      }
+      const dCons = $("dock-cons-pill");
+      if (dCons) {
+        dCons.textContent = `CONSISTENCY: ${cm.consistency_status || "--"}`;
+        dCons.className = `badge ${cm.consistency_status === "LOCKED" ? "b-red" : (cm.consistency_status === "PASS" ? "b-green" : "b-dim")}`;
+      }
+
+      // Rulebook Panel Badges & Gauges
+      if ($("rb-profile-badge")) $("rb-profile-badge").textContent = (rules.profile_name || "CUSTOM RULEBOOK").toUpperCase();
+      if ($("rb-status-badge")) {
+        const ok = !!rb.compliance.allowed;
+        $("rb-status-badge").textContent = ok ? "COMPLIANCE: PASS" : (rb.compliance.hard_breach ? "HARD BREACH LOCKED" : "GUARD ACTIVE");
+        $("rb-status-badge").className = `badge ${ok ? "b-green" : "b-red"}`;
+      }
+      if ($("rb-m-daily")) $("rb-m-daily").textContent = `${Number(cm.daily_loss_pct || 0).toFixed(2)}% / ${Number(cm.max_daily_loss_pct || 3).toFixed(2)}%`;
+      if ($("rb-m-daily-sub")) $("rb-m-daily-sub").textContent = `Daily P&L: ${cm.daily_pnl_usd >= 0 ? "+" : ""}$${Number(cm.daily_pnl_usd || 0).toFixed(2)} | Cap -$${Number(cm.max_daily_loss_usd || 0).toFixed(0)}`;
+      if ($("rb-m-overall")) $("rb-m-overall").textContent = `${Number(cm.overall_dd_pct || 0).toFixed(2)}% / ${Number(cm.max_overall_loss_pct || 8).toFixed(2)}%`;
+      if ($("rb-m-overall-sub")) $("rb-m-overall-sub").textContent = `${cm.drawdown_mode || "TRAILING"} | HWM $${Number(cm.high_water_mark_equity || 0).toFixed(0)}`;
+      if ($("rb-m-cons")) $("rb-m-cons").textContent = `${Number(cm.consistency_best_day_share_pct || 0).toFixed(1)}% / ${Number(cm.consistency_cap_pct || 30).toFixed(0)}%`;
+      if ($("rb-m-cons-sub")) $("rb-m-cons-sub").textContent = `Status: ${cm.consistency_status} | Profit Days: ${cm.profitable_days || 0}`;
+      if ($("rb-m-streak")) $("rb-m-streak").textContent = `${cm.consecutive_losses || 0} / ${cm.max_consecutive_losses || 3} Losses`;
+      if ($("rb-m-session-sub")) $("rb-m-session-sub").textContent = `Active: ${cm.primary_session || "--"} (${cm.session_allowed ? "ALLOWED" : "BLOCKED"})`;
+
+      const vBox = $("rb-violations-box");
+      if (vBox) {
+        const vList = rb.compliance.violations || [];
+        const wList = rb.compliance.warnings || [];
+        if (vList.length) {
+          vBox.innerHTML = vList.map((v) => `<div style="color:var(--crimson);font-weight:600;">[BLOCK] ${esc(v)}</div>`).join("");
+        } else if (wList.length) {
+          vBox.innerHTML = wList.map((w) => `<div style="color:var(--gold);">[WARN] ${esc(w)}</div>`).join("");
+        } else {
+          vBox.innerHTML = `<span style="color:var(--emerald);font-weight:600;">All institutional rules CLEAR. Multi-Trade (${rules.max_open_positions || 3} max) &amp; Auto-Repair ACTIVE.</span>`;
+        }
+      }
+
+      // Hydrate editable form inputs on first load or explicit update
+      if (!_rbFormHydrated || data._forceRuleHydrate) {
+        _rbFormHydrated = true;
+        if ($("rb-daily-pct")) $("rb-daily-pct").value = rules.max_daily_loss_pct ?? 3.0;
+        if ($("rb-daily-usd")) $("rb-daily-usd").value = rules.max_daily_loss_usd ?? 0;
+        if ($("rb-overall-pct")) $("rb-overall-pct").value = rules.max_overall_loss_pct ?? 8.0;
+        if ($("rb-dd-mode")) $("rb-dd-mode").value = rules.drawdown_mode || "TRAILING_EQUITY";
+        if ($("rb-cons-pct")) $("rb-cons-pct").value = rules.max_single_day_profit_share_pct ?? 30;
+        if ($("rb-profit-cap")) $("rb-profit-cap").value = rules.daily_profit_target_pct ?? 2.5;
+        if ($("rb-rk-pct")) $("rb-rk-pct").value = rules.max_risk_per_trade_pct ?? 1.0;
+        if ($("rb-max-pos")) $("rb-max-pos").value = rules.max_open_positions ?? 3;
+        if ($("rb-total-risk")) $("rb-total-risk").value = rules.max_total_open_risk_pct ?? 2.5;
+        if ($("rb-pyramid-atr")) $("rb-pyramid-atr").value = rules.min_pyramid_spacing_atr ?? 0.4;
+        if ($("rb-consec")) $("rb-consec").value = rules.max_consecutive_losses ?? 3;
+        if ($("rb-spread")) $("rb-spread").value = rules.max_spread_usd ?? 0.55;
+        if ($("rb-cons-on")) $("rb-cons-on").checked = !!rules.consistency_rule_enabled;
+        if ($("rb-repair-on")) $("rb-repair-on").checked = rules.auto_repair_enabled !== false;
+        if ($("rb-flip-cut")) $("rb-flip-cut").checked = rules.regime_flip_cut_enabled !== false;
+        if ($("rb-recovery-on")) $("rb-recovery-on").checked = rules.recovery_scale_in_enabled !== false;
+        if ($("rb-trail-on")) $("rb-trail-on").checked = rules.trailing_stop_enabled !== false;
+        if ($("rb-news-on")) $("rb-news-on").checked = rules.news_blackout_enabled !== false;
+        if ($("rb-fri-on")) $("rb-fri-on").checked = rules.friday_flatten_enabled !== false;
+        if ($("rb-selftrain-on")) $("rb-selftrain-on").checked = rules.self_training_enabled !== false;
+      }
+    }
+
+    // 2. Self-Training AI Brain Panel
+    if (sl) {
+      if ($("dock-gen-pill")) $("dock-gen-pill").textContent = `AI GEN #${sl.generation || 1}`;
+      if ($("sl-gen-badge")) $("sl-gen-badge").textContent = `GEN #${sl.generation || 1}`;
+      if ($("sl-exp-badge")) $("sl-exp-badge").textContent = `${sl.total_experiences || 0} EXPERIENCES`;
+      if ($("sl-k-exp")) $("sl-k-exp").textContent = `${sl.total_experiences || 0} Trades`;
+      if ($("sl-k-exp-sub")) $("sl-k-exp-sub").textContent = `MT5 Live: ${sl.live_mt5_experiences || 0} | WFO: ${sl.wfo_bootstrap_experiences || 0}`;
+      if ($("sl-k-wr")) $("sl-k-wr").textContent = `${Number(sl.win_rate_pct || 0).toFixed(1)}% | PF ${Number(sl.profit_factor || 0).toFixed(2)}`;
+      if ($("sl-k-wr-sub")) $("sl-k-wr-sub").textContent = `Expectancy: ${sl.expectancy_r >= 0 ? "+" : ""}${Number(sl.expectancy_r || 0).toFixed(2)}R | Sharpe ${Number(sl.sharpe_r || 0).toFixed(2)}`;
+      const ppo = sl.ppo_policy || {};
+      if ($("sl-k-ppo")) $("sl-k-ppo").textContent = `SL ${Number(ppo.sl_atr_mult || 1.25).toFixed(2)}x | TP ${Number(ppo.tp_atr_mult || 2.25).toFixed(2)}x`;
+      if ($("sl-k-ppo-sub")) $("sl-k-ppo-sub").textContent = `Kelly Risk Scale: ${Number(ppo.risk_scale || 1.0).toFixed(2)}x`;
+      const lw = sl.layer_weights || {};
+      if ($("sl-k-weights")) {
+        $("sl-k-weights").innerHTML = `Regime ${Math.round((lw.regime_trend || 0.28) * 100)}% | Macro ${Math.round((lw.macro_sentiment || 0.22) * 100)}%<br/>ML/MTF ${Math.round((lw.ml_tabular_mtf || 0.30) * 100)}% | SMC ${Math.round((lw.microstructure_smc || 0.20) * 100)}%`;
+      }
+      if ($("sl-last-note") && sl.last_update_note) $("sl-last-note").textContent = sl.last_update_note;
+
+      const matBody = $("sl-matrix-body");
+      if (matBody) {
+        const cells = sl.regime_session_cells || [];
+        if (!cells.length) {
+          matBody.innerHTML = `<tr><td colspan="6" class="muted">No regime-session cells learned yet. Click SELF-TRAIN NOW or complete live MT5 trades.</td></tr>`;
+        } else {
+          matBody.innerHTML = cells.map((c) => `
+            <tr>
+              <td class="mono">${esc(c.regime)} × ${esc(c.session)}</td>
+              <td class="mono">${c.trades}</td>
+              <td class="mono">${Number(c.win_rate_pct || 0).toFixed(1)}%</td>
+              <td class="mono" style="color:${c.expectancy_r >= 0 ? "var(--emerald)" : "var(--crimson)"};">${c.expectancy_r >= 0 ? "+" : ""}${Number(c.expectancy_r || 0).toFixed(2)}R</td>
+              <td class="mono">${c.confidence_delta >= 0 ? "+" : ""}${Number(c.confidence_delta || 0).toFixed(1)}%</td>
+              <td><span class="badge ${c.blocked ? "b-red" : "b-green"}">${c.blocked ? "BLOCKED" : "ACTIVE"}</span></td>
+            </tr>`).join("");
+        }
+      }
+
+      const logBody = $("sl-log-body");
+      if (logBody) {
+        const repairs = (at.repair_log || []).map((r) => ({
+          ts: r.timestamp_utc || "",
+          tag: `REPAIR: ${r.type}`,
+          out: "FIXED",
+          detail: r.detail || "",
+          good: true,
+        }));
+        const learns = (sl.history_log || []).map((h) => ({
+          ts: h.timestamp_utc || "",
+          tag: `GEN #${h.generation} (${h.source})`,
+          out: `${h.r_multiple >= 0 ? "+" : ""}${Number(h.r_multiple || 0).toFixed(2)}R`,
+          detail: h.note || "",
+          good: Number(h.r_multiple || 0) >= 0,
+        }));
+        const merged = [...repairs, ...learns].sort((a, b) => (b.ts || "").localeCompare(a.ts || "")).slice(0, 14);
+        if (!merged.length) {
+          logBody.innerHTML = `<tr><td colspan="4" class="muted">Online learning &amp; autonomous trade-repair events will stream here live.</td></tr>`;
+        } else {
+          logBody.innerHTML = merged.map((row) => `
+            <tr>
+              <td class="mono">${esc((row.ts || "").slice(11, 19))}</td>
+              <td class="mono">${esc(row.tag)}</td>
+              <td><span class="badge ${row.good ? "b-green" : "b-red"}">${esc(row.out)}</span></td>
+              <td class="mono" style="font-size:11px;">${esc(row.detail)}</td>
+            </tr>`).join("");
+        }
+      }
+    }
+  }
+
+  // ================= METATRADER 5 (MT5) & 4-LAYER AUTO-TRADE DESK =================
+  let _atEnabled = false;
+
+  function renderMT5AndAutoTrade(data) {
+    if (!data) return;
+    renderRulebookAndLearning(data);
+    const m = data.mt5 || {};
+    const at = data.autotrade || {};
+    const pos = data.positions || [];
+
+    const connBadge = $("mt5-conn-badge");
+    if (connBadge) {
+      if (m.connected) {
+        connBadge.textContent = `MT5 ${m.trade_mode || "DEMO"} ONLINE`;
+        connBadge.className = "badge b-pos";
+      } else {
+        connBadge.textContent = "MT5 DISCONNECTED";
+        connBadge.className = "badge b-dim";
+      }
+    }
+
+    const algoBadge = $("mt5-algo-badge");
+    if (algoBadge) {
+      if (!m.connected) {
+        algoBadge.textContent = "ALGO: --";
+        algoBadge.className = "badge b-dim";
+      } else if (m.trade_allowed) {
+        algoBadge.textContent = "ALGO TRADING: ON";
+        algoBadge.className = "badge b-pos";
+      } else {
+        algoBadge.textContent = "ALGO TRADING: OFF IN MT5";
+        algoBadge.className = "badge b-neg";
+      }
+    }
+
+    const acctMeta = $("mt5-acct-meta");
+    if (acctMeta) {
+      const eq = m.account?.equity != null ? fmt(m.account.equity, 2, "$") : "--";
+      const tradableTag = m.symbol_tradable === false ? " [READ-ONLY SYMBOL!]" : " [TRADABLE]";
+      const errTag = m.error ? ` | Last Err: ${m.error}` : "";
+      acctMeta.textContent = m.connected
+        ? `Login #${m.account_login || "--"} @ ${m.server || "MT5"} | Equity: ${eq} | ${m.symbol || "XAUUSD"}${tradableTag}${errTag}`
+        : (m.error ? `Status: ${m.error}` : "Account: -- | Equity: -- | Symbol: --");
+    }
+
+    const posBody = $("mt5-positions-body");
+    if (posBody) {
+      if (!pos.length) {
+        posBody.innerHTML = `<tr><td colspan="7" class="muted">${m.connected ? "No open MT5 positions." : "Attach MetaTrader 5 to stream live MT5 positions."}</td></tr>`;
+      } else {
+        posBody.innerHTML = pos.map((p) => `
+          <tr>
+            <td class="mono">#${p.ticket}</td>
+            <td><span class="badge ${p.side === "BUY" ? "b-pos" : "b-neg"}">${p.side}</span></td>
+            <td class="mono">${fmt(p.lots, 2)}</td>
+            <td class="mono">${fmt(p.entry_price, 2, "$")}</td>
+            <td class="mono">${p.sl ? fmt(p.sl, 2) : "—"} / ${p.tp ? fmt(p.tp, 2) : "—"}</td>
+            <td class="mono ${p.unrealized_pnl >= 0 ? "pos" : "neg"}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmt(p.unrealized_pnl, 2, "$")}</td>
+            <td><button class="btn btn-sm btn-sell" onclick="window.__closeMt5Pos(${p.ticket})">Close</button></td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    _atEnabled = Boolean(at.enabled);
+    const armBadge = $("at-armed-badge");
+    const toggleBtn = $("btn-at-toggle");
+    if (armBadge) {
+      armBadge.textContent = _atEnabled ? `AUTO-TRADE: ARMED (${at.execution_target})` : "AUTO-TRADE: OFF";
+      armBadge.className = `badge ${_atEnabled ? "b-pos" : "b-gold"}`;
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = _atEnabled ? "DISARM MT5 AUTO-TRADE" : "ARM MT5 AUTO-TRADE";
+      toggleBtn.className = `btn btn-sm ${_atEnabled ? "btn-crimson" : "btn-buy"}`;
+    }
+    if ($("at-last-decision")) {
+      $("at-last-decision").textContent = `Last Evaluation (${at.last_eval_utc || "--"}): ${at.last_decision || "IDLE"} | Daily Trades: ${at.daily_trade_count || 0}/${at.max_daily_trades || 6}`;
+    }
+
+    const logBody = $("at-log-body");
+    const logs = at.decision_log || [];
+    if (logBody) {
+      logBody.innerHTML = logs.length
+        ? logs.slice(0, 12).map((l) => `
+          <tr>
+            <td class="mono dim">${(l.timestamp_utc || "").slice(11, 19)}</td>
+            <td><span class="badge ${String(l.action || "").startsWith("EXECUTED") || l.action === "BREAKEVEN_LOCK" ? "b-pos" : (String(l.action || "").includes("ERROR") || String(l.action || "").includes("BLOCKED") ? "b-neg" : "b-dim")}">${l.action}</span></td>
+            <td class="mono">${l.target || "--"}</td>
+            <td>${l.detail || ""}</td>
+          </tr>
+        `).join("")
+        : `<tr><td colspan="4" class="muted">No auto-trade evaluations yet. Click EVALUATE NOW or ARM MT5 AUTO-TRADE.</td></tr>`;
+    }
+  }
+
+  async function syncMT5() {
+    try {
+      const r = await fetch("/api/mt5/status");
+      if (!r.ok) return;
+      const d = await r.json();
+      renderMT5AndAutoTrade(d);
+    } catch (_) {}
+  }
+
+  window.__closeMt5Pos = async (ticket) => {
+    const r = await fetch(`/api/mt5/close/${ticket}`, { method: "POST" });
+    const d = await r.json();
+    if (!r.ok) return toast(d.error || "Failed to close MT5 position.");
+    toast(`Closed MT5 Ticket #${ticket}`);
+    syncMT5();
+  };
+
   // ================= WORKSPACE SYNC & WEBSOCKET =================
   async function syncWorkspace(tf = state.timeframe) {
     state.timeframe = tf;
     try {
       const res = await fetch(`/api/workspace?timeframe=${encodeURIComponent(tf)}`);
+      if (!res.ok) {
+        const errTxt = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errTxt.slice(0, 120)}`);
+      }
       const ws = await res.json();
       state.workspace = ws;
       renderQuoteAndSessions(ws.quote, ws.sessions);
@@ -1760,6 +2137,7 @@
       renderCharts(ws.series, ws.technical, ws.smc);
       renderIntelligence(ws.intelligence);
       renderSignals(ws.signals);
+      renderWorkflow(ws.workflow);
       renderTechnicals(ws.technical);
       renderFundamentals(ws.fundamentals);
       renderSMC(ws.smc);
@@ -1914,13 +2292,34 @@
     $("btn-confirm-submit").addEventListener("click", async () => {
       $("confirm-modal").classList.remove("open");
       if (!state.pendingOrder) return;
-      const res = await fetch("/api/paper/order", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.pendingOrder),
-      });
-      const d = await res.json();
-      if (!res.ok) return toast(d.error || "Order rejected.");
-      renderPaperAccount(d.account);
-      toast(`Order FILLED: ${d.position.side} ${d.position.lots} lots @ $${d.position.entry_price}`);
+      const venue = $("ord-venue")?.value || "PAPER";
+      if (venue === "MT5") {
+        const res = await fetch("/api/mt5/order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            side: state.pendingOrder.side,
+            lots: state.pendingOrder.lots,
+            order_type: String(state.pendingOrder.order_type || "MARKET").toLowerCase(),
+            price: state.pendingOrder.entry_price || 0,
+            stop_loss: state.pendingOrder.stop_loss || 0,
+            take_profit: state.pendingOrder.take_profit || 0,
+            confirmed: true,
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) return toast(d.error || "MT5 order rejected.");
+        toast(`MT5 ORDER FILLED #${d.ticket}: ${d.side} ${d.lots} lots ${d.symbol} @ $${d.fill_price} (${d.latency_ms}ms)`);
+        syncMT5();
+      } else {
+        const res = await fetch("/api/paper/order", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.pendingOrder),
+        });
+        const d = await res.json();
+        if (!res.ok) return toast(d.error || "Order rejected.");
+        renderPaperAccount(d.account);
+        toast(`Order FILLED: ${d.position.side} ${d.position.lots} lots @ $${d.position.entry_price}`);
+      }
     });
 
     // Kill Switch
@@ -1950,6 +2349,7 @@
         toast("Integrated signal is WAIT (no active trade). Wait for Rule + ML alignment before ordering.");
         return;
       }
+      if (s.recommended_lots) $("ord-lots").value = Number(s.recommended_lots).toFixed(2);
       $("ord-sl").value = s.stop_loss;
       $("ord-tp").value = s.take_profit_2;
       $("ord-note").value = `Integrated ${s.action} (${s.confidence_pct}% conf, ${s.size_label || "1.0x"})`;
@@ -2270,6 +2670,237 @@
       }
     };
     $("btn-t6-refresh").addEventListener("click", () => syncFundamentals(true));
+    $("btn-cpp-bench").addEventListener("click", async () => {
+      const out = $("t1-cpp-bench-out");
+      out.textContent = "Running 50,000-tick C++20 orderbook + risk firewall micro-benchmark...";
+      try {
+        const res = await fetch("/api/system/cpp-benchmark", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ iterations: 50000 }),
+        });
+        const b = await res.json();
+        out.textContent = `${b.engine}: ${Number(b.iterations).toLocaleString()} ticks in ${b.total_ms}ms | Avg ${b.avg_ns}ns | p99 ${b.p99_ns}ns | Throughput: ${Number(b.ticks_per_sec).toLocaleString()} ticks/sec`;
+        toast(`C++20 Benchmark: ${Number(b.ticks_per_sec).toLocaleString()} ticks/sec`);
+      } catch (e) {
+        out.textContent = "Benchmark request failed.";
+      }
+    });
+    $("btn-flatten-kill").addEventListener("click", async () => {
+      if (!confirm("EMERGENCY FLATTEN & KILL: Close ALL open XAUUSD paper positions at live spot and arm the Kill-Switch?")) return;
+      const res = await fetch("/api/system/flatten-and-kill", { method: "POST" });
+      const d = await res.json();
+      if (d.account) renderPaperAccount(d.account);
+      toast(`Flattened ${d.closed_positions} position(s), Realized $${d.realized_pnl >= 0 ? "+" : ""}${d.realized_pnl}. Kill-Switch ARMED.`);
+      syncWorkspace(state.timeframe);
+    });
+    $("btn-sys-terminate").addEventListener("click", async () => {
+      if (!confirm("GRACEFUL SERVER TERMINATION: Flush ledger, disconnect Exness MT5, and shut down QuantShelby server?")) return;
+      const res = await fetch("/api/system/terminate", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: true, dry_run: false }),
+      });
+      const d = await res.json();
+      toast(`Server status: ${d.status}. Ledger flushed & MT5 disconnected.`);
+    });
+            const sendQuickMt5 = async (side) => {
+      if (!confirm(`SEND LIVE MT5 ORDER: ${side} 0.01 lots XAUUSD at market directly to your connected MetaTrader 5 terminal?`)) return;
+      const r = await fetch("/api/mt5/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ side, lots: 0.01, order_type: "market", confirmed: true }),
+      });
+      const d = await r.json();
+      if (!r.ok) return toast(d.error || "MT5 order failed.");
+      toast(`MT5 EXECUTED #${d.ticket}: ${d.side} ${d.lots} lots ${d.symbol} @ $${d.fill_price} (${d.latency_ms}ms)`);
+      syncMT5();
+    };
+    $("btn-mt5-test-buy").addEventListener("click", () => sendQuickMt5("BUY"));
+    $("btn-mt5-test-sell").addEventListener("click", () => sendQuickMt5("SELL"));
+    $("btn-mt5-sync").addEventListener("click", () => { syncMT5(); toast("Synced MetaTrader 5 & Auto-Trade state."); });
+    const runMt5Connect = async (mode) => {
+      const payload = {
+        mode,
+        symbol: $("mt5-symbol").value.trim(),
+        login: $("mt5-login").value.trim(),
+        password: $("mt5-password").value,
+        server: $("mt5-server").value.trim(),
+      };
+      toast(mode === "auto" ? "Attaching to open MetaTrader 5 terminal..." : `Connecting to MT5 (${payload.server})...`);
+      const r = await fetch("/api/mt5/connect", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      renderMT5AndAutoTrade(d);
+      if (d.connected) {
+        if ($("ord-venue")) $("ord-venue").value = "MT5";
+        toast(`MT5 CONNECTED (${d.mt5.symbol} @ ${d.mt5.server} • ${d.mt5.trade_mode}) — Order Ticket switched to MT5 Direct.`);
+        syncWorkspace(state.timeframe);
+      } else {
+        toast(d.mt5?.error || "Could not connect to MetaTrader 5 — ensure MT5 is open & logged in.");
+      }
+    };
+    $("btn-mt5-auto").addEventListener("click", () => runMt5Connect("auto"));
+    $("btn-mt5-creds").addEventListener("click", () => runMt5Connect("credentials"));
+    $("btn-mt5-disconnect").addEventListener("click", async () => {
+      const r = await fetch("/api/mt5/disconnect", { method: "POST" });
+      const d = await r.json();
+      renderMT5AndAutoTrade(d);
+      toast("MetaTrader 5 disconnected & Auto-Trade disarmed.");
+    });
+    $("btn-mt5-flatten").addEventListener("click", async () => {
+      if (!confirm("FLATTEN MT5: Close ALL open MetaTrader 5 XAUUSD positions and disarm Auto-Trade?")) return;
+      const r = await fetch("/api/mt5/flatten", { method: "POST" });
+      const d = await r.json();
+      toast(`MT5 flattened ${d.closed_count || 0} position(s).`);
+      syncMT5();
+    });
+    const sendAutoTradeConfig = async (enableFlag) => {
+      const payload = {
+        enabled: enableFlag,
+        execution_target: $("at-target").value,
+        live_confirmed: $("at-live-confirm").checked,
+        auto_breakeven: $("at-breakeven").checked,
+        timeframe: $("at-tf").value,
+        min_confidence: Number($("at-conf").value) || 65,
+        max_lots: Number($("at-lots").value) || 0.5,
+        cooldown_sec: Number($("at-cool").value) || 300,
+        max_daily_trades: Number($("at-daily").value) || 6,
+      };
+      const r = await fetch("/api/autotrade/config", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        toast(d.error || "MT5 Auto-Trade configuration rejected.");
+      } else {
+        const decTxt = d.decision ? ` | Now: ${d.decision.action} — ${d.decision.detail}` : "";
+        toast(enableFlag ? `MT5 Auto-Trade ARMED (${payload.execution_target})${decTxt}` : "MT5 Auto-Trade rules saved (DISARMED).");
+      }
+      syncMT5();
+    };
+    $("btn-at-save").addEventListener("click", () => sendAutoTradeConfig(_atEnabled));
+    $("btn-at-toggle").addEventListener("click", () => sendAutoTradeConfig(!_atEnabled));
+    $("btn-at-eval").addEventListener("click", async () => {
+      const r = await fetch("/api/autotrade/evaluate-now", { method: "POST" });
+      const d = await r.json();
+      toast(`MT5 Auto-Trade Eval: ${d.decision?.action || "--"} — ${d.decision?.detail || ""}`);
+      syncMT5();
+    });
+
+    // === EASY-ACCESS QUICK COMMAND DOCK ===
+    const jumpToTermPanel = (panelId) => {
+      document.querySelector('.tab-btn[data-tab="t1"]')?.click();
+      setTimeout(() => $(panelId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    };
+    $("btn-dock-mt5")?.addEventListener("click", () => runMt5Connect("auto"));
+    $("btn-dock-arm")?.addEventListener("click", () => sendAutoTradeConfig(!_atEnabled));
+    $("btn-dock-buy")?.addEventListener("click", () => sendQuickMt5("BUY"));
+    $("btn-dock-sell")?.addEventListener("click", () => sendQuickMt5("SELL"));
+    $("btn-dock-rules")?.addEventListener("click", () => jumpToTermPanel("panel-rulebook"));
+    $("btn-dock-ai")?.addEventListener("click", () => jumpToTermPanel("panel-self-learning"));
+    $("btn-dock-flat")?.addEventListener("click", () => $("btn-mt5-flatten")?.click());
+
+    // === INSTITUTIONAL RULEBOOK & UPLOAD DESK ===
+    $("btn-rb-save")?.addEventListener("click", async () => {
+      const payload = {
+        max_daily_loss_pct: Number($("rb-daily-pct")?.value) || 3.0,
+        max_daily_loss_usd: Number($("rb-daily-usd")?.value) || 0,
+        max_overall_loss_pct: Number($("rb-overall-pct")?.value) || 8.0,
+        drawdown_mode: $("rb-dd-mode")?.value || "TRAILING_EQUITY",
+        max_single_day_profit_share_pct: Number($("rb-cons-pct")?.value) || 30,
+        daily_profit_target_pct: Number($("rb-profit-cap")?.value) || 2.5,
+        max_risk_per_trade_pct: Number($("rb-rk-pct")?.value) || 1.0,
+        max_open_positions: Number($("rb-max-pos")?.value) || 3,
+        max_total_open_risk_pct: Number($("rb-total-risk")?.value) || 2.5,
+        min_pyramid_spacing_atr: Number($("rb-pyramid-atr")?.value) || 0.4,
+        max_consecutive_losses: Number($("rb-consec")?.value) || 3,
+        max_spread_usd: Number($("rb-spread")?.value) || 0.55,
+        consistency_rule_enabled: !!$("rb-cons-on")?.checked,
+        auto_repair_enabled: !!$("rb-repair-on")?.checked,
+        regime_flip_cut_enabled: !!$("rb-flip-cut")?.checked,
+        recovery_scale_in_enabled: !!$("rb-recovery-on")?.checked,
+        trailing_stop_enabled: !!$("rb-trail-on")?.checked,
+        news_blackout_enabled: !!$("rb-news-on")?.checked,
+        friday_flatten_enabled: !!$("rb-fri-on")?.checked,
+        self_training_enabled: !!$("rb-selftrain-on")?.checked,
+      };
+      const r = await fetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const d = await r.json();
+      if (!r.ok) return toast(d.error || "Failed to save rulebook.");
+      _rbFormHydrated = false;
+      toast("Complete Institutional Rulebook SAVED & synced to Auto-Trade bot.");
+      syncMT5();
+    });
+
+    const uploadRuleText = async (rawText, filename) => {
+      const r = await fetch("/api/rules/upload", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_text: rawText, filename: filename || "custom_rules.json" }),
+      });
+      const d = await r.json();
+      if (!r.ok) return toast(d.error || "Rulebook upload failed.");
+      _rbFormHydrated = false;
+      toast(`Uploaded ${d.filename} (${d.format}) — applied ${d.applied_fields?.length || 0} rule(s).`);
+      syncMT5();
+    };
+    $("btn-rb-upload")?.addEventListener("click", () => $("rb-file-input")?.click());
+    $("rb-file-input")?.addEventListener("change", (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => uploadRuleText(String(reader.result || ""), file.name);
+      reader.readAsText(file);
+      ev.target.value = "";
+    });
+    $("btn-rb-paste-apply")?.addEventListener("click", () => {
+      const txtVal = ($("rb-paste-box")?.value || "").trim();
+      if (!txtVal) return toast("Paste JSON or key: value rules first.");
+      uploadRuleText(txtVal, "pasted_rules.txt");
+    });
+    $("btn-rb-export")?.addEventListener("click", () => {
+      window.location.href = "/api/rules/export";
+      toast("Downloading active quantshelby_rulebook.json...");
+    });
+    $("btn-rb-unlock")?.addEventListener("click", async () => {
+      const r = await fetch("/api/rules/reset-lock", { method: "POST" });
+      if (r.ok) { toast("Daily compliance lock & losing-streak counter reset."); syncMT5(); }
+    });
+    document.querySelectorAll(".rb-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const pid = btn.dataset.preset;
+        const r = await fetch(`/api/rules/preset/${pid}`, { method: "POST" });
+        const d = await r.json();
+        if (!r.ok) return toast(d.error || "Preset failed.");
+        _rbFormHydrated = false;
+        toast(`Applied Rulebook Preset: ${d.rules?.profile_name || pid}`);
+        syncMT5();
+      });
+    });
+
+    // === SELF-TRAINING AI BRAIN CONTROLS ===
+    $("btn-sl-retrain")?.addEventListener("click", async () => {
+      toast("Running Purged Walk-Forward + Experience Replay self-training...");
+      const tf = $("at-tf")?.value || state.timeframe || "M15";
+      const r = await fetch("/api/learning/retrain", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ timeframe: tf }),
+      });
+      const d = await r.json();
+      if (!r.ok) return toast(d.error || "Self-training failed.");
+      toast(`Self-Trained GEN #${d.generation}: ${d.learned_samples} OOS setups (${d.wfo_win_rate_pct}% WR, ${d.wfo_avg_r >= 0 ? "+" : ""}${d.wfo_avg_r}R).`);
+      syncMT5();
+    });
+    $("btn-sl-sync")?.addEventListener("click", async () => {
+      const r = await fetch("/api/learning/sync-mt5", { method: "POST" });
+      const d = await r.json();
+      toast(`Synced MT5 Closed Deals: learned ${d.learned_new_deals || 0} new live trade(s).`);
+      syncMT5();
+    });
+    $("btn-sl-reset")?.addEventListener("click", async () => {
+      if (!confirm("Reset AI learned weights, PPO policy, and regime matrix back to clean institutional priors?")) return;
+      const r = await fetch("/api/learning/reset", { method: "POST" });
+      if (r.ok) { toast("Self-Training AI Brain reset to institutional priors."); syncMT5(); }
+    });
+
+    $("btn-edition-day")?.addEventListener("click", () => applyEdition("day"));
+    $("btn-edition-club")?.addEventListener("click", () => applyEdition("dark"));
     $("btn-toggle-dock").addEventListener("click", () => toggleAiDock());
     $("btn-dock-close").addEventListener("click", () => toggleAiDock(false));
     $("btn-dock-send").addEventListener("click", () => sendDockQuery());
@@ -2279,10 +2910,31 @@
     window.addEventListener("resize", () => { resizeCharts(); resizeBtCharts(); if (state.orderflow) { drawBookmapCanvas(state.orderflow); drawCvdCanvas(state.orderflow); } if (state.journalData) drawJournalEquity(state.journalData.equity_curve || []); });
   }
 
-  // ================= BOOT =================
+  // ================= BOOT (PROGRESSIVE SUB-SECOND FIRST PAINT) =================
+  async function bootFast() {
+    // Paint live quote + H1 candles immediately while full 14-tab workspace loads in parallel
+    fetch("/api/quote").then((r) => r.ok ? r.json() : null).then((d) => {
+      if (d && d.quote) renderQuoteAndSessions(d.quote, d.sessions);
+    }).catch(() => {});
+    fetch("/api/candles?timeframe=H1&limit=300").then((r) => r.ok ? r.json() : null).then((c) => {
+      if (c && c.series && !state.workspace) {
+        renderCharts(c.series, c.technical, c.smc);
+        renderTechnicals(c.technical);
+        renderSMC(c.smc);
+      }
+    }).catch(() => {});
+    await syncWorkspace("H1");
+  }
+
+  try {
+    const savedEd = localStorage.getItem("qs_gold_edition");
+    if (savedEd === "dark") applyEdition("dark");
+  } catch (_) {}
   startClock();
   initTabs();
   bindEvents();
-  syncWorkspace("H1");
+  bootFast();
+  syncMT5();
+  setInterval(syncMT5, 10000);
   connectWebSocket();
 })();

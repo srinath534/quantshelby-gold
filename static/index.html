@@ -6,45 +6,70 @@
   <title>QuantShelby GOLD — Institutional XAUUSD Quant & AI Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Playfair+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
   <div class="terminal-root">
-    <!-- FIXED TOP INSTITUTIONAL HEADER BAR (BIRMINGHAM 1919) -->
-    <header class="topbar">
-      <div class="top-brand">
-        <svg class="brand-logo" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="25" height="25" rx="1.5" stroke="#C9A46A" stroke-width="1.5" fill="#131210"/>
-          <path d="M7 19L12 10L16.5 15.5L21 8.5" stroke="#E3C48E" stroke-width="1.8" stroke-linecap="square"/>
-          <rect x="18.5" y="18" width="3.5" height="3.5" fill="#C9A46A"/>
-        </svg>
-        <div class="brand-wordmark">QUANTSHELBY</div>
-        <svg class="brand-cap" viewBox="0 0 32 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M4 15C5 8.5 11.5 5 18.5 5.5C24.5 6 28 9.5 28.5 14L20 15.5L4 15Z" fill="#2A241C" stroke="#C9A46A" stroke-width="1.2"/>
-          <path d="M4 15L29 14.5C27 17 21 18 14 17.5C9 17.2 5.5 16.5 4 15Z" fill="#C9A46A"/>
-        </svg>
-        <div class="brand-est">EST. 1919<br/>SHELBY CO. LTD.</div>
-      </div>
+    <!-- BROADSHEET DAY INSTITUTIONAL MASTHEAD & TICKER TAPE -->
+    <header class="broadsheet-masthead">
+      <div class="masthead-frame">
+        <div class="masthead-left">
+          <div class="mast-meta-lbl">DESK STATUS:</div>
+          <div id="feed-pill" class="net-pill"><span class="dot"></span><span id="feed-status-txt">CONNECTING</span></div>
+          <div class="mast-meta-row mono"><span id="utc-clock">--:--:-- UTC</span> &bull; XAU/USD SPOT</div>
+          <div class="mast-meta-row mono dim">ACCOUNT: QS-8482-PRIME</div>
+        </div>
 
-      <div class="topbar-center">
-        <div class="session-strip">
-          <div class="session-cities">
-            BIRMINGHAM &bull; LONDON
-            <span>XAUUSD LIVE DESK</span>
+        <div class="masthead-center">
+          <svg class="brand-crest" viewBox="0 0 64 56" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M16 14C10 14 6 19 6 26C6 33 11 38 18 40L15 44C21 44 26 42 32 48C38 42 43 44 49 44L46 40C53 38 58 33 58 26C58 19 54 14 48 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <path d="M21 12H43V27C43 34 38 39 32 42C26 39 21 34 21 27V12Z" fill="var(--panel-elev)" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M25 8L32 4L39 8L37 12H27L25 8Z" stroke="currentColor" stroke-width="1.3"/>
+            <text x="32" y="29" text-anchor="middle" font-family="Playfair Display, Georgia, serif" font-size="11.5" font-weight="700" fill="currentColor">QS</text>
+          </svg>
+          <div class="masthead-titles">
+            <div class="brand-wordmark">QUANTSHELBY GOLD</div>
+            <div class="brand-subtitle">PRIVATE CAPITAL &amp; XAU/USD EXECUTION DESK</div>
+            <div class="brand-est">&mdash; C++20 &amp; HYBRID AI DESK &mdash;</div>
+            <div class="brand-cities">LONDON &bull; NEW YORK &bull; GENEVA &bull; Z&Uuml;RICH</div>
           </div>
         </div>
+
+        <div class="masthead-right">
+          <div class="edition-bar">
+            <span class="edition-lbl">EDITION:</span>
+            <button id="btn-edition-day" class="btn btn-sm edition-btn active" type="button">BROADSHEET DAY</button>
+            <button id="btn-edition-club" class="btn btn-sm edition-btn" type="button">PRIVATE CLUB</button>
+          </div>
+          <div class="mast-ver mono">VERSION 4.8.2-SECURE &bull; TERMINAL DESK 04</div>
+          <div class="mast-actions">
+            <button id="btn-kill-switch" class="btn btn-sm btn-kill">KILL SWITCH</button>
+            <button id="btn-refresh" class="btn btn-sm">SYNC</button>
+            <button id="btn-toggle-dock" class="btn btn-sm btn-gold">AI LAB</button>
+            <button id="btn-open-settings" class="btn btn-sm">SETTINGS</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="broadsheet-ticker-bar">
         <div class="ticker-strip">
-          <span class="ticker-pair">XAUUSD</span>
+          <span class="ticker-pair">XAU/USD</span>
           <span id="hdr-mid" class="ticker-price mono gold">--.--</span>
           <span id="hdr-chg" class="ticker-meta mono">--</span>
+          <span class="ticker-sep">&bull;</span>
           <span class="ticker-meta mono">BID <strong id="hdr-bid">--</strong></span>
-          <span class="ticker-meta mono">OFFER <strong id="hdr-ask">--</strong></span>
-          <span class="ticker-meta mono">SPR <strong id="hdr-spr">--</strong></span>
+          <span class="ticker-sep">&bull;</span>
+          <span class="ticker-meta mono">ASK <strong id="hdr-ask">--</strong></span>
+          <span class="ticker-sep">&bull;</span>
+          <span class="ticker-meta mono">SPREAD <strong id="hdr-spr">--</strong></span>
+          <span class="ticker-sep">&bull;</span>
+          <span class="ticker-meta mono dim">BULLION SPOT (OZ)</span>
         </div>
-        <input id="cmd-search" class="cmd-search" type="text" placeholder="Search tab / cmd (/)..." list="cmd-datalist" />
+        <input id="cmd-search" class="cmd-search" type="text" placeholder="Search desk module (/)..." list="cmd-datalist" />
       </div>
+
       <datalist id="cmd-datalist">
         <option value="01 TERM"></option>
         <option value="02 CHARTS"></option>
@@ -61,15 +86,6 @@
         <option value="13 DEV FEED"></option>
         <option value="14 JOURNAL"></option>
       </datalist>
-
-      <div class="topbar-right">
-        <div id="feed-pill" class="net-pill"><span class="dot"></span><span id="feed-status-txt">CONNECTING</span></div>
-        <div id="utc-clock" class="net-pill mono">--:--:-- UTC</div>
-        <button id="btn-kill-switch" class="btn btn-sm btn-kill">KILL</button>
-        <button id="btn-refresh" class="btn btn-sm">SYNC</button>
-        <button id="btn-toggle-dock" class="btn btn-sm btn-gold">AI LAB</button>
-        <button id="btn-open-settings" class="btn btn-sm">SETTINGS</button>
-      </div>
     </header>
 
     <div class="app-shell">
@@ -100,10 +116,48 @@
 
       <!-- CENTER MULTI-PANEL WORKSPACE -->
       <div class="workspace-col">
+      <!-- EASY-ACCESS TOP WALL STREET MT5, RULEBOOK & AI COMMAND DOCK -->
+      <div id="qs-quick-dock" class="qs-quick-dock">
+        <div class="qs-dock-group">
+          <span id="dock-mt5-pill" class="badge b-dim">MT5: OFF</span>
+          <span id="dock-bot-pill" class="badge b-gold">BOT: OFF</span>
+          <span id="dock-dd-pill" class="badge b-dim">DAILY DD: 0.0%</span>
+          <span id="dock-ov-pill" class="badge b-dim">MAX DD: 0.0%</span>
+          <span id="dock-cons-pill" class="badge b-dim">CONSISTENCY: --</span>
+          <span id="dock-gen-pill" class="badge b-gold">AI GEN #1</span>
+        </div>
+        <div class="qs-dock-group">
+          <button id="btn-dock-mt5" class="btn btn-sm btn-buy">1-CLICK MT5</button>
+          <button id="btn-dock-arm" class="btn btn-sm btn-gold">ARM BOT</button>
+          <button id="btn-dock-buy" class="btn btn-sm btn-buy">BUY 0.01</button>
+          <button id="btn-dock-sell" class="btn btn-sm btn-sell">SELL 0.01</button>
+          <button id="btn-dock-rules" class="btn btn-sm">RULEBOOK</button>
+          <button id="btn-dock-ai" class="btn btn-sm">AI BRAIN</button>
+          <button id="btn-dock-flat" class="btn btn-sm btn-crimson">FLATTEN</button>
+        </div>
+      </div>
       <main class="main-wrap">
         <!-- ==================== TAB 01: GOLD TERMINAL ==================== -->
         <section id="tab-t1" class="tab-panel active">
           <div id="global-feed-warning" class="notice-box err" style="display:none;margin-bottom:12px;"></div>
+
+          <!-- WALL STREET 6-STAGE WORKFLOW + C++20 LOW-LATENCY & TERMINATION STRIP -->
+          <div class="panel" style="margin-bottom:10px;">
+            <div class="panel-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="panel-title">Wall Street 6-Stage Execution Workflow &amp; C++20 Core</span>
+                <span id="t1-wf-status" class="badge b-gold">INITIALIZING</span>
+                <span id="t1-cpp-badge" class="badge b-dim">C++20 CORE</span>
+              </div>
+              <div class="btn-group">
+                <button id="btn-cpp-bench" class="btn btn-sm btn-gold">C++20 BENCHMARK</button>
+                <button id="btn-flatten-kill" class="btn btn-sm btn-crimson">FLATTEN &amp; KILL</button>
+                <button id="btn-sys-terminate" class="btn btn-sm btn-kill">TERMINATE SERVER</button>
+              </div>
+            </div>
+            <div id="t1-wf-grid" class="grid g-3" style="margin-bottom:6px;"></div>
+            <div id="t1-cpp-bench-out" class="panel-sub mono">C++20 Low-Latency Engine ready — click C++20 BENCHMARK to measure real tick throughput &amp; p99 nanoseconds.</div>
+          </div>
 
           <div class="grid g-5" style="margin-bottom:12px;">
             <div class="kpi-card">
@@ -193,6 +247,13 @@
                 <input id="ord-note" type="text" placeholder="e.g., H1 Bullish OB pullback + HMM Low-Vol" />
               </div>
               <div id="ord-rk-preview" class="notice-box" style="margin-bottom:10px;font-size:11px;">Notional: -- | Est. SL Risk: -- | Est. TP Reward: --</div>
+              <div class="field" style="margin-bottom:8px;">
+                <label>Order Execution Venue</label>
+                <select id="ord-venue">
+                  <option value="PAPER">Paper Execution Ledger (Local)</option>
+                  <option value="MT5">MetaTrader 5 Direct (Live/Demo Terminal)</option>
+                </select>
+              </div>
               <div class="grid g-2">
                 <button id="btn-order-buy" class="btn btn-buy">BUY XAUUSD</button>
                 <button id="btn-order-sell" class="btn btn-crimson">SELL XAUUSD</button>
@@ -202,6 +263,275 @@
               </div>
             </div>
           </div>
+
+          <!-- METATRADER 5 (MT5) NATIVE AUTO-TRADE & EXECUTION DESK -->
+          <div class="panel" style="margin-top:12px;">
+            <div class="panel-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="panel-title">MetaTrader 5 (MT5) Native Auto-Trade &amp; Execution Desk</span>
+                <span id="mt5-conn-badge" class="badge b-dim">MT5 DISCONNECTED</span>
+                <span id="mt5-algo-badge" class="badge b-dim">ALGO: --</span>
+                <span id="at-armed-badge" class="badge b-gold">AUTO-TRADE: OFF</span>
+              </div>
+              <div class="btn-group">
+                <button id="btn-mt5-sync" class="btn btn-sm">SYNC MT5</button>
+                <button id="btn-mt5-test-buy" class="btn btn-sm btn-buy">MT5 BUY 0.01</button>
+                <button id="btn-mt5-test-sell" class="btn btn-sm btn-sell">MT5 SELL 0.01</button>
+                <button id="btn-at-eval" class="btn btn-sm btn-gold">EVALUATE NOW</button>
+                <button id="btn-mt5-flatten" class="btn btn-sm btn-crimson">FLATTEN MT5</button>
+              </div>
+            </div>
+
+            <div class="grid g-2" style="margin-bottom:10px;">
+              <!-- Left: Native MetaTrader 5 Connection -->
+              <div class="kpi-card">
+                <div class="kpi-lbl" style="margin-bottom:6px;">METATRADER 5 TERMINAL CONNECTION (WINDOWS NATIVE)</div>
+                <div class="btn-group" style="margin-bottom:8px;">
+                  <button id="btn-mt5-auto" class="btn btn-sm btn-buy">AUTO-ATTACH OPEN MT5 (NO PASSWORD)</button>
+                  <button id="btn-mt5-disconnect" class="btn btn-sm">DISCONNECT</button>
+                </div>
+                <div class="form-grid" style="margin-bottom:8px;">
+                  <div class="field">
+                    <label>Gold Symbol (Auto-Detect if Blank)</label>
+                    <input id="mt5-symbol" type="text" value="" placeholder="Auto-detect tradable XAUUSDm / XAUUSD" />
+                  </div>
+                  <div class="field">
+                    <label>MT5 Login ID (Optional)</label>
+                    <input id="mt5-login" type="text" placeholder="e.g. 10482910" />
+                  </div>
+                  <div class="field">
+                    <label>MT5 Password (Server-Side Only)</label>
+                    <input id="mt5-password" type="password" placeholder="Optional if MT5 is open" />
+                  </div>
+                  <div class="field">
+                    <label>Broker Server Name (Optional)</label>
+                    <input id="mt5-server" type="text" placeholder="e.g. Exness-MT5Trial8" />
+                  </div>
+                </div>
+                <div class="btn-group" style="justify-content:space-between;">
+                  <button id="btn-mt5-creds" class="btn btn-sm">CONNECT WITH CREDENTIALS</button>
+                  <span id="mt5-acct-meta" class="panel-sub mono">Account: -- | Equity: -- | Symbol: --</span>
+                </div>
+              </div>
+
+              <!-- Right: 4-Layer Integrated MT5 Auto-Trade Guardrails & Master Switch -->
+              <div class="kpi-card">
+                <div class="kpi-lbl" style="margin-bottom:6px;">4-LAYER INTEGRATED MT5 AUTO-TRADE ENGINE (C++20 FIREWALL + BREAKEVEN)</div>
+                <div class="form-grid" style="margin-bottom:8px;">
+                  <div class="field">
+                    <label>MT5 Execution Target</label>
+                    <select id="at-target">
+                      <option value="MT5_DEMO" selected>MetaTrader 5 DEMO Account</option>
+                      <option value="PAPER_SHADOW">Paper Shadow Ledger (Offline Dry-Run)</option>
+                      <option value="MT5_LIVE">MetaTrader 5 LIVE (Real Capital)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Signal Timeframe</label>
+                    <select id="at-tf">
+                      <option value="M5">M5</option>
+                      <option value="M15" selected>M15</option>
+                      <option value="M30">M30</option>
+                      <option value="H1">H1</option>
+                      <option value="H4">H4</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Min Integrated Confidence (%)</label>
+                    <input id="at-conf" type="number" min="50" max="95" step="1" value="65" />
+                  </div>
+                  <div class="field">
+                    <label>Max Lots Cap (PPO Sized)</label>
+                    <input id="at-lots" type="number" min="0.01" max="10" step="0.01" value="0.50" />
+                  </div>
+                  <div class="field">
+                    <label>Cooldown (Seconds)</label>
+                    <input id="at-cool" type="number" min="15" max="7200" step="15" value="300" />
+                  </div>
+                  <div class="field">
+                    <label>Max Daily Trades</label>
+                    <input id="at-daily" type="number" min="1" max="50" step="1" value="6" />
+                  </div>
+                </div>
+                <div class="btn-group" style="justify-content:space-between;margin-bottom:4px;">
+                  <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;">
+                    <input type="checkbox" id="at-breakeven" checked /> Auto Breakeven (+1.0R)
+                  </label>
+                  <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;">
+                    <input type="checkbox" id="at-live-confirm" /> Confirm MT5 LIVE Real-Capital
+                  </label>
+                </div>
+                <div class="btn-group" style="justify-content:flex-end;">
+                  <button id="btn-at-save" class="btn btn-sm">SAVE RULES</button>
+                  <button id="btn-at-toggle" class="btn btn-sm btn-buy">ARM MT5 AUTO-TRADE</button>
+                </div>
+                <div id="at-last-decision" class="panel-sub mono" style="margin-top:6px;">Last Evaluation: IDLE (MT5 AUTO-TRADE OFF)</div>
+              </div>
+            </div>
+
+            <div class="grid g-2">
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>MT5 Ticket</th><th>Side</th><th>Lots</th><th>Entry</th><th>SL / TP</th><th>Profit</th><th>Action</th></tr></thead>
+                  <tbody id="mt5-positions-body"><tr><td colspan="7" class="muted">Attach MetaTrader 5 to stream live MT5 positions.</td></tr></tbody>
+                </table>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Time (UTC)</th><th>Decision</th><th>Target</th><th>Detail</th></tr></thead>
+                  <tbody id="at-log-body"><tr><td colspan="4" class="muted">No auto-trade evaluations yet. Click EVALUATE NOW or ARM MT5 AUTO-TRADE.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+
+          <!-- INSTITUTIONAL PROP-FIRM RULEBOOK & UPLOAD DESK -->
+          <div id="panel-rulebook" class="panel" style="margin-top:12px;">
+            <div class="panel-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="panel-title">Institutional Rulebook &amp; Risk Compliance Desk (Upload / Presets / Multi-Trade)</span>
+                <span id="rb-profile-badge" class="badge b-gold">WALL STREET PROP DESK</span>
+                <span id="rb-status-badge" class="badge b-green">COMPLIANCE: PASS</span>
+              </div>
+              <div class="btn-group">
+                <input id="rb-file-input" type="file" accept=".json,.txt,.cfg" style="display:none;" />
+                <button id="btn-rb-upload" class="btn btn-sm btn-gold">UPLOAD RULEBOOK (.JSON/.TXT)</button>
+                <button id="btn-rb-export" class="btn btn-sm">EXPORT JSON</button>
+                <button id="btn-rb-unlock" class="btn btn-sm">UNLOCK DAY</button>
+                <button id="btn-rb-save" class="btn btn-sm btn-buy">SAVE RULEBOOK</button>
+              </div>
+            </div>
+
+            <div class="btn-group" style="margin-bottom:10px;flex-wrap:wrap;">
+              <span class="panel-sub mono" style="margin-right:4px;">1-CLICK PRESETS:</span>
+              <button class="btn btn-sm rb-preset-btn" data-preset="ftmo_2step">FTMO / PROP (4.5% / 9% / 30%)</button>
+              <button class="btn btn-sm rb-preset-btn" data-preset="wall_street_desk">WALL STREET DESK (2% / 6% / 25%)</button>
+              <button class="btn btn-sm rb-preset-btn" data-preset="xau_active_pro">XAU ACTIVE PRO (3% / 8% / 35%)</button>
+              <button class="btn btn-sm rb-preset-btn" data-preset="demo_fast_verify">DEMO FAST TEST (5% / 12%)</button>
+            </div>
+
+            <!-- Live Compliance Gauges -->
+            <div class="grid g-4" style="margin-bottom:10px;">
+              <div class="subcard">
+                <div class="panel-sub mono">MAX DAILY LOSS</div>
+                <div id="rb-m-daily" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">0.00% / 3.00%</div>
+                <div id="rb-m-daily-sub" class="panel-sub mono">Daily P&amp;L: $0.00</div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono">MAX OVERALL / TRAILING DD</div>
+                <div id="rb-m-overall" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">0.00% / 8.00%</div>
+                <div id="rb-m-overall-sub" class="panel-sub mono">Mode: TRAILING_EQUITY</div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono">CONSISTENCY RULE (BEST DAY)</div>
+                <div id="rb-m-cons" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">0.0% / 30.0%</div>
+                <div id="rb-m-cons-sub" class="panel-sub mono">Status: BUILDING | Days: 0</div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono">STREAK &amp; SESSION GATE</div>
+                <div id="rb-m-streak" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">0 / 3 Losses</div>
+                <div id="rb-m-session-sub" class="panel-sub mono">Session: --</div>
+              </div>
+            </div>
+
+            <!-- Editable Complete Rule Set -->
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:10px;">
+              <div class="field"><label>Max Daily Loss (%)</label><input id="rb-daily-pct" type="number" step="0.25" min="0.25" max="25" value="3.0" /></div>
+              <div class="field"><label>Max Daily Loss ($ 0=auto)</label><input id="rb-daily-usd" type="number" step="50" min="0" value="0" /></div>
+              <div class="field"><label>Max Overall Loss (%)</label><input id="rb-overall-pct" type="number" step="0.5" min="0.5" max="50" value="8.0" /></div>
+              <div class="field"><label>Drawdown Mode</label><select id="rb-dd-mode"><option value="TRAILING_EQUITY">Trailing Equity (HWM)</option><option value="STATIC_BALANCE">Static Balance</option></select></div>
+              <div class="field"><label>Consistency Cap (% Best Day)</label><input id="rb-cons-pct" type="number" step="1" min="10" max="100" value="30" /></div>
+              <div class="field"><label>Daily Profit Cap (%)</label><input id="rb-profit-cap" type="number" step="0.25" min="0.5" max="50" value="2.5" /></div>
+              <div class="field"><label>Max Risk / Trade (%)</label><input id="rb-rk-pct" type="number" step="0.1" min="0.1" max="5" value="1.0" /></div>
+              <div class="field"><label>Max Open Trades (Multi)</label><input id="rb-max-pos" type="number" step="1" min="1" max="10" value="3" /></div>
+              <div class="field"><label>Max Total Open Risk (%)</label><input id="rb-total-risk" type="number" step="0.25" min="0.5" max="15" value="2.5" /></div>
+              <div class="field"><label>Pyramid Spacing (x ATR)</label><input id="rb-pyramid-atr" type="number" step="0.05" min="0.1" max="3" value="0.4" /></div>
+              <div class="field"><label>Max Consecutive Losses</label><input id="rb-consec" type="number" step="1" min="1" max="20" value="3" /></div>
+              <div class="field"><label>Max Spread ($)</label><input id="rb-spread" type="number" step="0.05" min="0.05" max="10" value="0.55" /></div>
+            </div>
+
+            <div class="btn-group" style="flex-wrap:wrap;gap:12px;margin-bottom:10px;">
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-cons-on" checked /> Consistency Rule</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-repair-on" checked /> Auto-Repair Trades (SL/TP + Fix)</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-flip-cut" checked /> Regime-Flip Early Cut</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-recovery-on" checked /> 1-Leg Recovery Scale-In</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-trail-on" checked /> Dynamic ATR Trailing Stop</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-news-on" checked /> News Blackout</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-fri-on" checked /> Friday Close Flatten</label>
+              <label class="panel-sub mono" style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="rb-selftrain-on" checked /> Online Self-Training AI</label>
+            </div>
+
+            <div class="grid g-2">
+              <div>
+                <label class="panel-sub mono" style="display:block;margin-bottom:4px;">PASTE CUSTOM RULES (JSON OR key: value LINES — e.g. max_daily_loss: 2.5%, max_overall_loss: 6%, consistency: 30%)</label>
+                <textarea id="rb-paste-box" rows="3" style="width:100%;font-family:var(--font-mono);font-size:11px;padding:6px;background:var(--bg-card);color:var(--text-1);border:1px solid var(--border);border-radius:4px;" placeholder="max_daily_loss_pct: 3.0&#10;max_overall_loss_pct: 8.0&#10;consistency_rule: 30%&#10;max_open_positions: 3"></textarea>
+                <div class="btn-group" style="margin-top:6px;">
+                  <button id="btn-rb-paste-apply" class="btn btn-sm btn-gold">APPLY PASTED RULES</button>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono" style="margin-bottom:4px;">LIVE RULEBOOK VIOLATIONS / WARNINGS</div>
+                <div id="rb-violations-box" class="mono" style="font-size:11px;line-height:1.5;">All institutional rules CLEAR. Ready for execution.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- AUTONOMOUS SELF-TRAINING AI EXPERIENCE & POSITION-REPAIR ENGINE -->
+          <div id="panel-self-learning" class="panel" style="margin-top:12px;">
+            <div class="panel-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="panel-title">Wall Street Self-Training AI Brain &amp; Autonomous Trade-Repair Engine</span>
+                <span id="sl-gen-badge" class="badge b-gold">GEN #1</span>
+                <span id="sl-exp-badge" class="badge b-dim">0 EXPERIENCES</span>
+              </div>
+              <div class="btn-group">
+                <button id="btn-sl-retrain" class="btn btn-sm btn-buy">SELF-TRAIN NOW (WFO + REPLAY)</button>
+                <button id="btn-sl-sync" class="btn btn-sm btn-gold">SYNC MT5 CLOSED DEALS</button>
+                <button id="btn-sl-reset" class="btn btn-sm btn-crimson">RESET TO PRIORS</button>
+              </div>
+            </div>
+
+            <div class="grid g-4" style="margin-bottom:10px;">
+              <div class="subcard">
+                <div class="panel-sub mono">EXPERIENCE REPLAY BUFFER</div>
+                <div id="sl-k-exp" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">0 Trades</div>
+                <div id="sl-k-exp-sub" class="panel-sub mono">MT5 Live: 0 | WFO: 0</div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono">LEARNED WIN RATE / PF</div>
+                <div id="sl-k-wr" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">0.0% | PF 0.00</div>
+                <div id="sl-k-wr-sub" class="panel-sub mono">Expectancy: +0.00R</div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono">PPO ADAPTED EXECUTION POLICY</div>
+                <div id="sl-k-ppo" class="mono" style="font-size:15px;font-weight:700;margin:3px 0;">SL 1.25x | TP 2.25x</div>
+                <div id="sl-k-ppo-sub" class="panel-sub mono">Kelly Risk Scale: 1.00x</div>
+              </div>
+              <div class="subcard">
+                <div class="panel-sub mono">ADAPTIVE 4-LAYER WEIGHTS</div>
+                <div id="sl-k-weights" class="mono" style="font-size:11px;font-weight:600;margin:3px 0;line-height:1.45;">Regime 28% | Macro 22%<br/>ML/MTF 30% | SMC 20%</div>
+              </div>
+            </div>
+
+            <div id="sl-last-note" class="panel-sub mono" style="margin-bottom:8px;">Initialized with institutional XAU/USD priors. Click SELF-TRAIN NOW to bootstrap from live candles or let closed MT5 trades train online.</div>
+
+            <div class="grid g-2">
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Regime × Session Cell</th><th>Trades</th><th>Win %</th><th>Exp (R)</th><th>Conf Δ</th><th>Status</th></tr></thead>
+                  <tbody id="sl-matrix-body"><tr><td colspan="6" class="muted">No regime-session cells learned yet. Click SELF-TRAIN NOW or complete live MT5 trades.</td></tr></tbody>
+                </table>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Time (UTC)</th><th>Gen / Repair</th><th>Outcome</th><th>Adaptation Detail</th></tr></thead>
+                  <tbody id="sl-log-body"><tr><td colspan="4" class="muted">Online learning &amp; autonomous trade-repair events will stream here live.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
         </section>
 
         <!-- ==================== TAB 02: LIVE CHARTS ==================== -->
@@ -310,29 +640,29 @@
         <section id="tab-t4" class="tab-panel">
           <div class="panel" style="margin-bottom:10px;">
             <div class="panel-head">
-              <span class="panel-title">Integrated Combinational Signal Fusion (Rule Engine + 5-Family Quant ML)</span>
+              <span class="panel-title">4-Layer Hybrid Regime-Adaptive XAU/USD AI Architecture (Integrated Output Only)</span>
               <span id="t4-fus-align" class="badge b-gold">SYNCING...</span>
             </div>
             <div class="grid g-4">
               <div class="kpi-card">
-                <div class="kpi-lbl">RULE ENGINE (TECH / SMC / MACRO)</div>
+                <div class="kpi-lbl">L1 • REGIME DETECTION (HMM / HURST)</div>
                 <div id="t4-fus-rule" class="kpi-val mono">--</div>
-                <div id="t4-fus-rule-sub" class="kpi-sub mono">Score: -- | Weight: --%</div>
+                <div id="t4-fus-rule-sub" class="kpi-sub mono">Hurst: -- | ATR Pct: --</div>
               </div>
               <div class="kpi-card">
-                <div class="kpi-lbl">5-FAMILY QUANT ML ENSEMBLE</div>
+                <div class="kpi-lbl">L2 • MACRO &amp; NEWS CIRCUIT BREAKER</div>
                 <div id="t4-fus-ml" class="kpi-val mono">--</div>
-                <div id="t4-fus-ml-sub" class="kpi-sub mono">P(Up)/P(Dn): -- | Weight: --%</div>
+                <div id="t4-fus-ml-sub" class="kpi-sub mono">Breaker: --</div>
               </div>
               <div class="kpi-card">
-                <div class="kpi-lbl">COMBINED INTEGRATED VERDICT</div>
+                <div class="kpi-lbl">L3 • INTEGRATED SIGNAL (WFO + MTF)</div>
                 <div id="t4-fus-final" class="kpi-val mono gold">--</div>
-                <div id="t4-fus-score" class="kpi-sub mono">Net Score: -- | Bull/Bear: --</div>
+                <div id="t4-fus-score" class="kpi-sub mono">Net Score: -- | WFO OOS: --</div>
               </div>
               <div class="kpi-card">
-                <div class="kpi-lbl">RECOMMENDED EXECUTION SIZE</div>
+                <div class="kpi-lbl">L4 • PPO RISK &amp; ATR HARD STOP</div>
                 <div id="t4-fus-size" class="kpi-val mono">--</div>
-                <div id="t4-fus-align-sub" class="kpi-sub">Conflict &amp; OOS Guardrail Active</div>
+                <div id="t4-fus-align-sub" class="kpi-sub mono">ATR Stop: -- | Lots: --</div>
               </div>
             </div>
           </div>
@@ -378,7 +708,7 @@
               <div id="t4-ml-method" class="panel-sub" style="margin-bottom:8px;">Triple-Barrier Labeling • Purged Walk-Forward Validation</div>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>Algorithm Family</th><th>P(Up) %</th><th>Vote</th><th>OOS Acc</th><th>Brier</th><th>Weight</th></tr></thead>
+                  <thead><tr><th>Layer 3 Model Family</th><th>Bull Prob %</th><th>Role</th><th>WFO OOS Acc</th><th>Brier</th><th>Weight</th></tr></thead>
                   <tbody id="t4-ml-body"><tr><td colspan="6" class="muted">Training 5-family quant ensemble on verified candles...</td></tr></tbody>
                 </table>
               </div>
