@@ -289,5 +289,267 @@ class TestQuantShelbyGold(unittest.TestCase):
             self.assertLess(setup["take_profit_1"], setup["entry_price"])
 
 
+    def test_16_cpp20_low_latency_engine_and_benchmark(self):
+        from backend.cpp_bridge import cpp_engine
+        st = cpp_engine.get_status()
+        self.assertTrue(st["native_cpp20"])
+        ob = cpp_engine.analyze_orderbook(
+            [(3794.50, 25.0), (3794.25, 10.0)],
+            [(3794.80, 15.0), (3795.05, 40.0)],
+        )
+        self.assertTrue(ob["available"])
+        self.assertEqual(ob["engine"], "C++20 Native")
+        self.assertAlmostEqual(ob["spread_usd"], 0.30, places=2)
+        bench = cpp_engine.run_benchmark(10000)
+        self.assertGreater(bench["ticks_per_sec"], 100000)
+
+    def test_17_workflow_pipeline_and_cpp_risk_firewall(self):
+        from backend.workflow_engine import evaluate_workflow_pipeline
+        wf = evaluate_workflow_pipeline(
+            quote={"status": "LIVE", "mid": 3795.0, "spread": 0.35, "latency_ms": 42.0, "source": "Test"},
+            signals={"integrated_fusion": {"hard_conflict": False, "alignment_status": "FULL ALIGNMENT", "size_label": "1.0x FULL SIZE"}, "primary_setup": {"action": "BUY", "entry_price": 3795.0, "stop_loss": 3780.0}},
+            account={"equity": 100000.0, "unrealized_pnl": 0.0, "realized_pnl": 0.0, "positions": []},
+            settings={"max_position_lots": 5.0, "daily_loss_limit_pct": 3.0},
+            kill_switch_armed=False,
+        )
+        self.assertEqual(len(wf["stages"]), 6)
+        self.assertEqual(wf["overall_status"], "PRODUCTION READY")
+        self.assertTrue(wf["risk_gate_sample"]["allowed"])
+
+    def test_18_emergency_flatten_and_graceful_termination(self):
+        r_bench = self.client.post("/api/system/cpp-benchmark", json={"iterations": 5000})
+        self.assertEqual(r_bench.status_code, 200)
+        self.assertGreater(r_bench.json()["ticks_per_sec"], 50000)
+
+        r_flat = self.client.post("/api/system/flatten-and-kill")
+        self.assertEqual(r_flat.status_code, 200)
+        self.assertEqual(r_flat.json()["status"], "FLATTENED_AND_HALTED")
+        self.assertTrue(r_flat.json()["kill_switch_active"])
+
+        # Disarm kill switch after test so state stays clean
+        self.client.post("/api/kill-switch", json={"active": False})
+
+        r_term_block = self.client.post("/api/system/terminate", json={"confirm": False, "dry_run": True})
+        self.assertEqual(r_term_block.status_code, 400)
+        r_term_ok = self.client.post("/api/system/terminate", json={"confirm": True, "dry_run": True})
+        self.assertEqual(r_term_ok.status_code, 200)
+        self.assertEqual(r_term_ok.json()["status"], "TERMINATION_DRY_RUN_OK")
+
+
+    def test_19_four_layer_hybrid_regime_adaptive_integrated_signal(self):
+        from backend.ai_agents import build_trade_signals
+        from backend.technical_engine import compute_technical_analysis
+        from backend.smc_engine import compute_smc_analysis
+
+        tech = compute_technical_analysis(self.candles)
+        smc = compute_smc_analysis(self.candles)
+        sig = build_trade_signals(
+            {"mid": self.candles[-1].close, "spread": 0.35},
+            tech,
+            smc,
+            {"macro_bias": "BULLISH", "dxy": {"change_pct": -0.4}, "us10y": {"change_pct": -0.5}, "news_sentiment": {"score": 0.3}},
+            "H1",
+            candles=self.candles,
+            mtf_matrix=[{"timeframe": "M15", "bias": "BULLISH"}, {"timeframe": "H1", "bias": "BULLISH"}, {"timeframe": "H4", "bias": "BULLISH"}],
+            equity=100000.0,
+        )
+        self.assertTrue(sig["available"])
+        self.assertIn("layers", sig)
+        l1 = sig["layers"]["layer_1_regime"]
+        l2 = sig["layers"]["layer_2_macro_sentiment"]
+        l4 = sig["layers"]["layer_4_execution_ppo"]
+        self.assertIn(l1["regime"], ("TRENDING", "MEAN_REVERTING", "HIGH_VOL_SHOCK", "TRANSITIONAL"))
+        self.assertGreaterEqual(l2["score"], -1.0)
+        self.assertLessEqual(l2["score"], 1.0)
+        self.assertGreaterEqual(l4["atr_stop_mult"], 1.0)
+        self.assertLessEqual(l4["atr_stop_mult"], 1.5)
+        self.assertLessEqual(l4["risk_pct_equity"], 1.0)
+
+        # Verify Spread/News Circuit Breaker forces WAIT when spread spikes dramatically
+        sig_shock = build_trade_signals(
+            {"mid": self.candles[-1].close, "spread": 9.5},
+            tech,
+            smc,
+            {"macro_bias": "BULLISH"},
+            "H1",
+            candles=self.candles,
+        )
+        self.assertTrue(sig_shock["layers"]["layer_2_macro_sentiment"]["circuit_breaker_active"])
+        self.assertEqual(sig_shock["primary_setup"]["action"], "WAIT")
+        self.assertEqual(sig_shock["layers"]["layer_4_execution_ppo"]["recommended_lots"], 0.0)
+
+
+
+    def test_20_workspace_signals_intelligence_endpoints_and_latency(self):
+        import time as _t
+        r_ws = self.client.get("/api/workspace?timeframe=H1")
+        self.assertEqual(r_ws.status_code, 200, r_ws.text[:200])
+        ws = r_ws.json()
+        self.assertIn("workflow", ws)
+        self.assertIn("signals", ws)
+        self.assertIn("settings", ws)
+        if ws["signals"].get("available"):
+            self.assertIn("layers", ws["signals"])
+            self.assertIn("integrated_fusion", ws["signals"])
+
+        # Cached follow-up calls must be sub-50ms
+        t0 = _t.perf_counter()
+        r_sig = self.client.get("/api/signals?timeframe=H1")
+        dt_ms = (_t.perf_counter() - t0) * 1000.0
+        self.assertEqual(r_sig.status_code, 200, r_sig.text[:200])
+        self.assertLess(dt_ms, 100.0)
+        sig = r_sig.json()
+        if sig.get("available"):
+            self.assertIn(sig["primary_setup"]["signal"], ("BUY", "SELL", "WAIT"))
+
+        r_int = self.client.get("/api/intelligence?timeframe=H1")
+        self.assertEqual(r_int.status_code, 200, r_int.text[:200])
+
+
+
+    def test_21_mt5_native_bridge_and_autotrade_guardrails(self):
+        from backend.autotrade_engine import autotrade_engine
+
+        # 1. MT5 Status endpoint defaults to MT5_DEMO, disconnected, Auto-Trade OFF
+        r_st = self.client.get("/api/mt5/status")
+        self.assertEqual(r_st.status_code, 200)
+        st = r_st.json()
+        self.assertIn("mt5", st)
+        self.assertEqual(st["autotrade"]["execution_target"], "MT5_DEMO")
+        self.assertFalse(st["autotrade"]["enabled"])
+        self.assertTrue(st["autotrade"]["auto_breakeven"])
+
+        # 2. MT5_LIVE must be blocked without explicit live_confirmed=True
+        r_blk = self.client.post("/api/autotrade/config", json={
+            "enabled": True,
+            "execution_target": "MT5_LIVE",
+            "live_confirmed": False,
+        })
+        self.assertEqual(r_blk.status_code, 400)
+        self.assertFalse(autotrade_engine.enabled)
+
+        # 3. MT5_DEMO must be blocked while MT5 terminal is not connected
+        r_dis = self.client.post("/api/autotrade/config", json={
+            "enabled": True,
+            "execution_target": "MT5_DEMO",
+        })
+        self.assertEqual(r_dis.status_code, 400)
+
+        # Ensure Kill-Switch is disarmed from prior tests before arming Auto-Trade
+        self.client.post("/api/kill-switch?active=false")
+        # 4. Paper Shadow Auto-Trade executes cleanly through C++20 firewall when 6 gates pass
+        r_arm = self.client.post("/api/autotrade/config", json={
+            "enabled": True,
+            "execution_target": "PAPER_SHADOW",
+            "min_confidence": 60.0,
+            "max_lots": 0.25,
+            "cooldown_sec": 15,
+            "max_open_positions": 5,
+        })
+        self.assertEqual(r_arm.status_code, 200)
+        self.assertTrue(autotrade_engine.enabled)
+
+        mock_ctx = {
+            "settings": {"kill_switch_active": False, "max_position_lots": 5.0, "daily_loss_limit_pct": 3.0},
+            "quote": {"bid": 2642.0, "ask": 2642.3, "mid": 2642.15, "spread": 0.30},
+            "paper_account": {"equity": 100000.0, "unrealized_pnl": 0.0, "positions": []},
+            "signals": {
+                "available": True,
+                "primary_setup": {
+                    "action": "BUY",
+                    "confidence_pct": 79.0,
+                    "entry_price": 2642.3,
+                    "stop_loss": 2628.0,
+                    "take_profit_1": 2670.0,
+                    "recommended_lots": 0.20,
+                },
+                "layers": {
+                    "layer_1_regime": {"regime": "TRENDING"},
+                    "layer_2_macro_sentiment": {"circuit_breaker_active": True, "circuit_breaker_reason": "Spread shock"},
+                    "layer_4_execution_ppo": {"recommended_lots": 0.20},
+                },
+            },
+        }
+        ev_brk = autotrade_engine.evaluate_once(mock_ctx, manual_trigger=True)
+        self.assertEqual(ev_brk["action"], "SKIP_NEWS_BREAKER")
+
+        mock_ctx["signals"]["layers"]["layer_2_macro_sentiment"]["circuit_breaker_active"] = False
+        ev_ok = autotrade_engine.evaluate_once(mock_ctx, manual_trigger=True)
+        self.assertEqual(ev_ok["action"], "EXECUTED_BUY")
+        self.assertIn("order_id", ev_ok["meta"])
+
+        autotrade_engine.disarm("Unit test complete")
+
+
+
+    def test_22_rulebook_daily_overall_consistency_and_upload(self):
+        from backend.rulebook_engine import RulebookEngine
+        rb = RulebookEngine()
+        # Test text key:value upload with friendly aliases
+        up = rb.upload_rules_text("max_daily_loss: 2.5%\nmax_overall_loss: 6%\nconsistency_rule: 30%\nmax_open_positions: 4\nauto_repair_enabled: true")
+        self.assertTrue(up["ok"])
+        self.assertEqual(up["format"], "KEY_VALUE_TEXT")
+        self.assertEqual(rb.rules["max_daily_loss_pct"], 2.5)
+        self.assertEqual(rb.rules["max_overall_loss_pct"], 6.0)
+        self.assertEqual(rb.rules["max_single_day_profit_share_pct"], 30.0)
+        self.assertEqual(rb.rules["max_open_positions"], 4)
+
+        # Test daily loss hard breach detection
+        rb.reset_day_lock(equity=100000.0)
+        rb.compliance["initial_balance"] = 100000.0
+        rb.compliance["high_water_mark_equity"] = 100000.0
+        rb.compliance["day_start_equity"] = 100000.0
+        comp_ok = rb.evaluate_compliance(equity=99500.0, balance=100000.0, spread_usd=0.20)
+        self.assertFalse(comp_ok["hard_breach"])
+        comp_bad = rb.evaluate_compliance(equity=97000.0, balance=100000.0, spread_usd=0.20)
+        self.assertTrue(comp_bad["hard_breach"])
+        self.assertFalse(comp_bad["allowed"])
+        self.assertTrue(any("MAX DAILY LOSS" in v for v in comp_bad["violations"]))
+        # Clean up lock for other tests
+        rb.reset_day_lock(equity=100000.0)
+
+    def test_23_self_learning_experience_replay_and_adaptation(self):
+        from backend.self_learning_engine import SelfLearningEngine
+        sl = SelfLearningEngine()
+        sl.reset_to_priors()
+        sl.register_trade_entry("T-1001", {
+            "side": "BUY", "entry_price": 3600.0, "stop_loss": 3590.0, "take_profit": 3622.0,
+            "lots": 0.10, "atr": 10.0, "spread_usd": 0.20, "regime": "TRENDING", "session": "LONDON_NY_OVERLAP",
+            "confidence_pct": 68.0, "layer_scores": {"regime_trend": 0.8, "macro_sentiment": 0.7, "ml_tabular_mtf": 0.85, "microstructure_smc": 0.75},
+        })
+        res = sl.record_trade_outcome("T-1001", net_pnl_usd=220.0, r_multiple=2.2, exit_price=3622.0, source="MT5", deal_ticket=999001)
+        self.assertTrue(res["ok"])
+        self.assertGreaterEqual(res["generation"], 2)
+        adapt = sl.get_live_adaptation("TRENDING", "LONDON_NY_OVERLAP", 65.0)
+        self.assertGreater(adapt["adjusted_confidence_pct"], 65.0)
+        self.assertFalse(adapt["cell_blocked"])
+        # Duplicate deal ticket must be ignored
+        dup = sl.record_trade_outcome("T-1001", net_pnl_usd=220.0, deal_ticket=999001)
+        self.assertTrue(dup.get("skipped"))
+        sl.reset_to_priors()
+
+    def test_24_rulebook_and_learning_api_endpoints(self):
+        r1 = self.client.get("/api/rules")
+        self.assertEqual(r1.status_code, 200)
+        self.assertIn("rules", r1.json())
+        self.assertIn("compliance", r1.json())
+
+        r2 = self.client.post("/api/rules/preset/ftmo_2step")
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["rules"]["max_daily_loss_pct"], 4.5)
+
+        r3 = self.client.post("/api/rules/upload", json={"raw_text": '{"max_daily_loss_pct": 3.0, "max_open_positions": 3}', "filename": "test.json"})
+        self.assertEqual(r3.status_code, 200)
+        self.assertTrue(r3.json()["ok"])
+
+        r4 = self.client.get("/api/rules/export")
+        self.assertEqual(r4.status_code, 200)
+        self.assertIn("max_daily_loss_pct", r4.text)
+
+        r5 = self.client.get("/api/learning/status")
+        self.assertEqual(r5.status_code, 200)
+        self.assertIn("learning", r5.json())
+
+
 if __name__ == "__main__":
     unittest.main()

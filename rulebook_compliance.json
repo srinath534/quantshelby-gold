@@ -1,0 +1,11 @@
+{
+  "initial_balance": 5000.0,
+  "high_water_mark_equity": 100000.0,
+  "current_utc_day": "2026-12-26",
+  "day_start_equity": 5000.0,
+  "daily_realized_pnl": {},
+  "consecutive_losses": 0,
+  "locked_utc_day": "2026-12-26",
+  "lock_reason": "Max Overall Drawdown Breached",
+  "last_checked_utc": "2026-12-26T13:18:14Z"
+}
